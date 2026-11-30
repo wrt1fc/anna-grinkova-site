@@ -1,7 +1,7 @@
 import { SIGN_PREPOSITIONAL } from './anna-method.js';
 import { QUALITIES, HOUSE_THEMES } from './relationship-context.js';
 import { POINT_NAMES } from './astro-chart.js';
-import {wantsNoAstroTerms} from './chat-topics.js';
+import {applicationClarification, asksForMeaning, isElaborationFollowUp, isExampleFollowUp, isNatalOverview, isSimplificationRequest, wantsNoAstroTerms} from './chat-topics.js';
 
 const FORMS = { sun: 'Солнц[еауем]+', moon: 'Лун(?:а|ы|е|у|ой)', mercury: 'Меркури[йяюем]+', venus: 'Венер(?:а|ы|е|у|ой)',
   mars: 'Марс(?:а|у|ом|е)?', jupiter: 'Юпитер(?:а|у|ом|е)?', saturn: 'Сатурн(?:а|у|ом|е)?', uranus: 'Уран(?:а|у|ом|е)?',
@@ -55,6 +55,14 @@ const HOUSE = `(?:\\d{1,2}(?:-?(?:м|ом))?|${Object.keys(ORDINALS).join('|')})
 const ASPECT = '(?:соедин[её]н[а-яё]*|соединени[а-яё]*|трин[а-яё]*|тригон[а-яё]*|квадрат[а-яё]*|секстил[а-яё]*|оппозици[а-яё]*)';
 const aspectFor = (text) => /соедин/iu.test(text)?'conjunction':/квадрат/iu.test(text)?'square':/секстил/iu.test(text)?'sextile':/оппозици/iu.test(text)?'opposition':'trine';
 
+// A hypothesis may qualify a placement ("возможно, в твоей карте Венера…")
+// or just its interpretation ("возможно, тебе поможет аспект…"). In the latter
+// case the placement/aspect is still being asserted as evidence.
+const hypothesisLead = '(?:если(?:\\s+бы)?|допустим|предположим|возможно|неверно|неправда|не\\s+факт|(?:нельзя|нет оснований|не следует|не стоит)\\s+(?:уверенно\\s+)?(?:утверждать|считать|говорить))';
+const chartLead = '(?:(?:в|на|по)\\s+(?:(?:твоей|вашей|его|е[её]|этой|такой|натальной|выбранной|нашем|этом|таком)\\s+){0,2}(?:карте|примере|расч[её]ту)|у\\s+(?:тебя|вас|него|не[её])|есть|действительно|именно)';
+const hypotheticalFactPrefix = new RegExp(`(?<!\\p{L})${hypothesisLead}(?!\\p{L})\\s*[,—–:]?\\s*(?:что\\s+)?(?:${chartLead}\\s+)*(?:(?:со)?управитель\\s+(?:${RULER_HOUSE}|денежного)\\s+дома\\s*[,—–:-]\\s*)?(?:${PLANET}\\s*(?:,|и)\\s*)*$`,'iu');
+const hypotheticalFinding = /(?<!\p{L})если(?:\s+бы)?\s+[^,;.!?\n]{0,100}(?:выяснилось|выяснится|окажется|оказалось|предположить|допустить),?\s+что\s*$/iu;
+
 // Only asserted facts count. Preserve separators while removing quoted examples and
 // direct negated assertions, so unrelated negation cannot hide an incorrect fact.
 export function assertedNatalText(answer) {
@@ -83,8 +91,7 @@ export function wrongCalculatedClaim(answer, chart) {
   const unassertedGroup = m => {
     const before=answer.slice(0,m.index).split(/[.!?;\n]/u).at(-1);
     const after=answer.slice(m.index+m[0].length);
-    return /(?<!\p{L})(?:неверно|неправда|если|допустим|предположим|возможно)(?!\p{L})/iu.test(before)
-      || /(?:нельзя|нет оснований|не следует|не стоит)\s+(?:уверенно\s+)?(?:утверждать|считать|говорить)[^.!?;\n]{0,40}$/iu.test(before)
+    return hypotheticalFactPrefix.test(before)||hypotheticalFinding.test(before)
       || /^\s+не\s+(?:стоят|находятся|собраны)(?!\p{L})/iu.test(after);
   };
   const grouped = new RegExp(`(${planetList})\\s*[,—–:]?\\s+(?:(?:стоят|находятся|собраны)\\s+)?(?:в|во)\\s+(${signList})(?:\\s+(?:и\\s+)?(?:в|во)\\s+(${HOUSE})\\s+доме)?`, 'giu');
@@ -102,14 +109,18 @@ export function wrongCalculatedClaim(answer, chart) {
   for (const m of answer.matchAll(houseGroup)) if (!timed(m.index) && !unassertedGroup(m)) {
     for (const name of m[2].matchAll(new RegExp(PLANET,'giu'))) if (point(name[0])?.house!==houseNumber(m[1])) return true;
   }
-  const claimSign = new RegExp(`(${PLANET})(?: и (${PLANET}))?(?: у тебя)?(?: стоит| стоят| находится| находятся)? (?:в|во) (${SIGN})(?!\\p{L})`, 'giu');
+  // The model often inserts a ruler label or uses the planet as an apposition.
+  // Only accept that bounded label between a planet and its own position.
+  const location = `(?:\\s*,\\s*(?:со)?управитель\\s+(?:${RULER_HOUSE}|денежного)\\s+дома)?\\s*(?:[,—–:-]\\s*)?(?:(?:стоит|стоят|находится|находятся|расположен[аоы]?)\\s+)?(?:в|во)\\s+`;
+  const subject = `(?<!\\p{L})(${PLANET})(?!\\p{L})(?: и (${PLANET}))?(?: у тебя)?`;
+  const claimSign = new RegExp(`${subject}${location}(${SIGN})(?!\\p{L})`, 'giu');
   for (const m of answer.matchAll(claimSign)) if (!timed(m.index) && !unassertedGroup(m) && !groupedSpans.some(([start,end])=>m.index>=start&&m.index<end)) for (const name of [m[1],m[2]].filter(Boolean)) if (wrongSign(name,m[3])) return true;
   const signLabel=new RegExp(`знак\\p{L}*\\s+(${PLANET})\\s*(?:у тебя\\s*)?(?:[—–:]\\s*)?(${SIGN})(?!\\p{L})`,'giu');
   for(const m of answer.matchAll(signLabel))if(!timed(m.index)&&!unassertedGroup(m)&&wrongSign(m[1],m[2]))return true;
   const sharedHouse=new RegExp(`(${planetList})\\s*[,—–:]?\\s+(?:(?:оба\\s+)?(?:стоят|находятся|расположены)\\s+)?(?:в\\s+соединении\\s+)?(?:в|во)\\s+(${HOUSE})\\s+доме`,'giu');
   for(const m of answer.matchAll(sharedHouse))if(!timed(m.index)&&!unassertedGroup(m))for(const name of m[1].matchAll(new RegExp(PLANET,'giu')))if(point(name[0])?.house!==houseNumber(m[2]))return true;
-  const claimHouse = new RegExp(`(${PLANET})(?: и (${PLANET}))?(?: у тебя)?\\s*(?:[,—–-]\\s*)?(?:(?:стоит|стоят|находится|находятся)\\s+)?(?:в|во) (?:${SIGN} (?:в|во) )?(${HOUSE}) доме`, 'giu');
-  for (const m of answer.matchAll(claimHouse)) if (!timed(m.index)) for (const name of [m[1],m[2]].filter(Boolean)) if (point(name)?.house !== (ORDINALS[m[3].toLowerCase()] ?? parseInt(m[3],10))) return true;
+  const claimHouse = new RegExp(`${subject}${location}(?:${SIGN}\\s*,?\\s+(?:в|во)\\s+)?(${HOUSE})\\s+доме`, 'giu');
+  for (const m of answer.matchAll(claimHouse)) if (!timed(m.index) && !unassertedGroup(m)) for (const name of [m[1],m[2]].filter(Boolean)) if (point(name)?.house !== houseNumber(m[3])) return true;
   // Keep the named subject across a short description, but never cross another
   // named point: «Марс в ... соединён с ним и стоит во 2 доме».
   const sameSubject = `(?:(?!(?<!\\p{L})${PLANET}(?!\\p{L})|,\\s*(?:а|но|однако)(?!\\p{L})|(?<!\\p{L})управител)[^.!?;\\n]){0,100}?`;
@@ -121,18 +132,33 @@ export function wrongCalculatedClaim(answer, chart) {
     if(timed(m.index)||unassertedGroup(m)||/(?<!\p{L})не\s*$/iu.test(before))continue;
     for(const name of m[2].matchAll(new RegExp(PLANET,'giu')))if(point(name[0])?.house!==houseNumber(m[1]))return true;
   }
-  const checkAspect = (a,b,aspect) => facts.aspects.some(f=> f.aspect===aspectFor(aspect)
+  const checkAspect = (a,b,aspect) => facts.aspects?.some(f=> (!aspect||f.aspect===aspectFor(aspect))
     && ((f.first===keyFor(a)&&f.second===keyFor(b))||(f.first===keyFor(b)&&f.second===keyFor(a))));
+  const genericAspect = 'аспект(?:а|е|ом|ы)?';
+  for (const pattern of [
+    `${genericAspect}\\s+(?:между\\s+)?(${PLANET})\\s+(?:и|к|с)\\s+(${PLANET})`,
+    `(${PLANET})\\s+(?:стоит\\s+)?в\\s+аспекте\\s+(?:с|к)\\s+(${PLANET})`,
+    `между\\s+(${PLANET})\\s+и\\s+(${PLANET})\\s+(?:есть\\s+)?${genericAspect}`,
+  ]) {
+    for (const m of answer.matchAll(new RegExp(`(?<!\\p{L})${pattern}(?!\\p{L})`,'giu'))) {
+      const before=answer.slice(0,m.index).split(/[.!?;\n]/u).at(-1);
+      const after=answer.slice(m.index+m[0].length).split(/[.!?;\n]/u)[0];
+      if (timed(m.index)||unassertedGroup(m)||/(?:нет|без|есть\s+ли|не\s+вижу|нет\s+такого|отсутствует|не\s+подтвержд[её]н|не\s+факт,\s*что)\s*$/iu.test(before)
+        || /^\s*(?:отсутствует|нет|не\s+(?:обнаружен|подтвержд[её]н|рассчитан|найден))/iu.test(after)
+        || /^[^.!?;\n]*\?/u.test(answer.slice(m.index+m[0].length))) continue;
+      if (!checkAspect(m[1],m[2])) return true;
+    }
+  }
   const consumed=[];
   const compound = new RegExp(`(${ASPECT}) (${PLANET}) и (${PLANET}) к (${PLANET})`, 'giu');
-  for (const m of answer.matchAll(compound)) { if(!timed(m.index)&&(!checkAspect(m[2],m[4],m[1])||!checkAspect(m[3],m[4],m[1])))return true;consumed.push([m.index,m.index+m[0].length]); }
+  for (const m of answer.matchAll(compound)) { if(!timed(m.index)&&!unassertedGroup(m)&&(!checkAspect(m[2],m[4],m[1])||!checkAspect(m[3],m[4],m[1])))return true;consumed.push([m.index,m.index+m[0].length]); }
   for (const re of [
     new RegExp(`(${ASPECT}) (${PLANET}) (?:и|к|с|—) (${PLANET})`, 'giu'),
     new RegExp(`(${PLANET}) и (${PLANET}) (?:у тебя )?(${ASPECT})`, 'giu'),
     new RegExp(`(${PLANET}) (?:у тебя )?(?:в )?(${ASPECT}) (?:к|с) (${PLANET})`, 'giu'),
   ]) {
     for(const m of answer.matchAll(re)) {
-      if(timed(m.index)||consumed.some(([a,b])=>m.index>=a&&m.index<b))continue;
+      if(timed(m.index)||unassertedGroup(m)||consumed.some(([a,b])=>m.index>=a&&m.index<b))continue;
       const at= m[1].match(new RegExp(`^${ASPECT}$`,'iu'))?0: m[2].match(new RegExp(`^${ASPECT}$`,'iu'))?1:2;
       const values=m.slice(1);const aspect=values.splice(at,1)[0];if(!checkAspect(values[0],values[1],aspect))return true;
     }
@@ -336,6 +362,42 @@ export function strengthFollowUpAnswer(chart, withExample) {
   const sign = chart.calculated.positions[point].sign;
   return withExample ? `Например, вот как может выглядеть умение ${STRENGTHS[sign]}. ${STRENGTH_EXAMPLES[sign]}`
     : `Речь об умении ${STRENGTHS[sign]}.`;
+}
+
+const EVERYDAY_OVERVIEW = {
+  Овен:'Когда хочется что-то изменить, тебе может быть проще сделать первую попытку и уже потом решить, как продолжать.',
+  Телец:'Тебе может нравиться делать что-то понемногу, пока не получится вещь, которой уже можно пользоваться.',
+  Близнецы:'Бывает, разберёшься в чём-то новом — и тут же хочется рассказать об этом другим. Похоже ли это на тебя?',
+  Рак:'Ты можешь замечать, когда кому-то рядом нужна помощь. Иногда достаточно принести чай и дать человеку выговориться.',
+  Лев:'Возможно, самое приятное для тебя в общем деле — предложить свою идею и увидеть, как другие её подхватят.',
+  Дева:'Может быть, тебе легко заметить маленькую помеху и придумать, как её убрать, чтобы всем стало удобнее.',
+  Весы:'Когда двое хотят разного, тебе может быть легко услышать обоих и предложить что-то, что устроит каждого.',
+  Скорпион:'Возможно, тебе интересно разобраться, почему что-то происходит. Хочется задать ещё один вопрос, даже когда первое объяснение уже есть.',
+  Стрелец:'Тебе может быть легче взяться за дело, когда понятно, к чему оно ведёт и зачем тебе это нужно.',
+  Козерог:'Большое дело может пойти легче, если заранее выбрать, с чего начать и что спокойно оставить на завтра.',
+  Водолей:'Когда привычный способ всем надоел, тебе может быть интересно попробовать устроить всё иначе и посмотреть, что из этого выйдет.',
+  Рыбы:'Ты можешь замечать настроение человека по голосу или паузе в разговоре. Чтобы понять, так ли это, можно просто спросить, как у него дела.',
+};
+
+export function natalOverviewAnswer(chart, question, message, length='medium') {
+  const topic=question.split('\nУточнение: ')[0];
+  if (!isNatalOverview(topic) || applicationClarification(question) || chart?.partner || chart?.partnerMissing
+    || (chart?.subject?.kind && chart.subject.kind!=='visitor')) return null;
+  const positions=chart?.calculated?.positions;
+  const sun=positions?.sun;
+  if (!sun || !STRENGTHS[sun.sign] || chart.solarSignUncertain || chart.uncertainPositions?.includes('sun')) return null;
+  const strength=STRENGTHS[sun.sign], example=STRENGTH_EXAMPLES[sun.sign];
+  if (isExampleFollowUp(message)) return example;
+  if (isSimplificationRequest(message)||asksForMeaning(message)) return EVERYDAY_OVERVIEW[sun.sign];
+  if (!isNatalOverview(message)&&!isElaborationFollowUp(message)) return null;
+  const opening=`Возможно, тебе хорошо удаётся ${strength}. В твоей карте Солнце в ${SIGN_PREPOSITIONAL[sun.sign]}. В астрологии его связывают с тем, как человек выбирает цель и движется к ней.`;
+  if (length==='short') return opening;
+  if (length!=='detailed'&&!isElaborationFollowUp(message)) return opening+' Вспомни дело, которое в последнее время особенно тебя увлекло. Что тебе больше всего нравилось в самом процессе?';
+  const moon=positions.moon;
+  const mood=moon&&QUALITIES[moon.sign]&&!chart.uncertainPositions?.includes('moon')
+    ? `\n\nЕсть и другая сторона — что помогает тебе почувствовать себя на своём месте. В карте Луна в ${SIGN_PREPOSITIONAL[moon.sign]}. В таком прочтении важны ${QUALITIES[moon.sign]}. Вспомни вечер после напряжённого дня. В какой момент стало хоть чуть-чуть легче?`
+    : '\n\nВспомни похожий момент из своей жизни. Что в нём особенно тебя увлекло? Иногда любимая часть дела занимает всего пять минут, но именно ради неё хочется продолжать.';
+  return opening+' Например, вот как это может выглядеть. '+example+mood;
 }
 function groundedStrengths(facts, length, selected) {
   const sun = facts.positions.sun;

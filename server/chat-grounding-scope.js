@@ -1,3 +1,4 @@
+import {personalCareerComparison} from './career-options.js';
 import { hasPersonalReference, isPersonalLifeApplication, personalSolarSignQuestion } from './chat-topics.js';
 import {factAnswersEnabled,physicalInferenceQuestion} from './chat-fact-answers.js';
 import {foreignChartReference} from './chat-subject.js';
@@ -51,7 +52,7 @@ export function isGeneralAstrologyQuestion(question) {
   if(factAnswersEnabled()&&physicalInferenceQuestion(question))return true;
   if (personalSolarSignQuestion(question)) return false;
   if (NO_PERSONAL_CHART.test(question) && THEORY_TOPIC.test(question)) return true;
-  if(!HYPOTHETICAL.test(question)&&foreignChartReference(question))return false;
+  if(!HYPOTHETICAL.test(question)&&(foreignChartReference(question)||personalCareerComparison(question)))return false;
   if (PERSONAL_ASTRO.test(question) || PERSON_CHART.test(question) || PERSONAL_SITUATION.test(question)
     || isPersonalLifeApplication(lifeQuestion(question))
     || !HYPOTHETICAL.test(question) && (CALCULATED_REFERENCE.test(question)

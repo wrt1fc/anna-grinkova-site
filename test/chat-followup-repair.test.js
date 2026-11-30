@@ -225,7 +225,7 @@ test('overview retries and falls back when generation opens with astrology terms
  const chat=createLocalChat({model:'fixture',fetchImpl:async()=>stream('Главное — Солнце в Тельце. Тебе важно доводить дело до результата.')});
  const result=await chat.answer({message,history:[],chart,forecast:null});
  assert.equal(result.answerSource,'server-fallback');
- assert.match(result.answer,/^Привет! Возможно, тебе хорошо удаётся/u);
+ assert.match(result.answer.split(/[.!?]\s+/u)[1],/результат|понемногу|дело|надёжн/u);
  assert.match(result.answer,/Солнце в Тельце/u);
 });
 
@@ -263,7 +263,7 @@ test('a simplification cannot merely remove the word main from a repeated natal 
  assert.equal(repeatedSimplification(repeated,'Кто я по гороскопу?',history),false);
  let calls=0;const chat=createLocalChat({model:'fixture',fetchImpl:async()=>{calls++;return stream(repeated);}});
  const{chart}=chartContext(profile,'Объясни проще.',new Date(),{history});const result=await chat.answer({message:'Объясни проще.',history,chart,forecast:null});
- assert.equal(calls,2);assert.equal(result.model,null);assert.match(result.answer,/Тельце/);assert.notEqual(result.answer,repeated);
+ assert.equal(calls,0);assert.equal(result.model,null);assert.doesNotMatch(result.answer,/Тельце|Солнце|управител/iu);assert.notEqual(result.answer,repeated);
 });
 
 test('application clarifications keep the chart topic while selecting the new relationship section',()=>{

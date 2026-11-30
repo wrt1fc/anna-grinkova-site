@@ -2,7 +2,7 @@ import {namedChartPoints,calculatedPointMeaning} from './chart-answer-check.js';
 import {wantsNoAstroTerms,asksForMeaning,isNatalOverview} from './chat-topics.js';
 import {chatIntent} from './chat-intent.js';
 import {methodicReference} from './methodic-reference.js';
-import {foreignChartReference} from './chat-subject.js';
+import {foreignChartReference,pronounPositionReference} from './chat-subject.js';
 import {calculatedFactAnswer} from './chat-fact-answers.js';
 import {POINT_NAMES} from './astro-chart.js';
 
@@ -12,16 +12,19 @@ const OWN=/(?<!\p{L})(?:мой|моя|моё|мое|мои|моих|моей|у\
 // No inference can transfer a position to a second person. A selected family
 // profile is a different input contract; mixed owners still need clarification.
 export function foreignChartClarification(question,forecast,chart){
- if(forecast?.subject&&!chart?.partner&&/кто\s+я\s+по\s+гороскопу|мой\s+знак|(?:мой|моя|моё|мое|мои)\s+(?:Марс|Венер|Лун|Солнц|Меркур|Юпитер|Сатурн|Уран|Нептун|Плутон|асцендент|натальн\p{L}*\s+карт)/iu.test(question))
+ if(forecast?.subject&&!chart?.partner&&(isNatalOverview(question.split('\nУточнение: ')[0])||/кто\s+я\s+по\s+гороскопу|мой\s+знак|(?:мой|моя|моё|мое|мои)\s+(?:Марс|Венер|Лун|Солнц|Меркур|Юпитер|Сатурн|Уран|Нептун|Плутон|асцендент|натальн\p{L}*\s+карт)/iu.test(question)))
   return 'Сейчас выбран профиль близкого человека, а вопрос звучит о тебе. Выбери свой профиль для разбора своей карты или уточни, что вопрос относится к выбранному человеку.';
  if(!foreignChartReference(question)
    || /если|в\s+примере|объясни\s+(?:моей\s+)?сестре/iu.test(question))return null;
  const relation=/сестр|брат/iu.test(question)?'sibling':/матер|мам|отца|пап/iu.test(question)?'parent':/сына|дочери|реб[её]нк/iu.test(question)?'child':/мужа|жены|партн[её]ра/iu.test(question)?'partner':'other';
  const mixed=/(?<!\p{L})(?:мой|моя|моё|мое|мои)\s+(?:Марс|Венер|Лун|Солнц|Меркур|Юпитер|Сатурн|Уран|Нептун|Плутон|асцендент)/iu.test(question);
  if(chart?.partner&&relation==='partner'&&/совместим|сравни|подходим/iu.test(question))return null;
- const expectedGender=/сестры|матери|мамы|дочери|подруги|жены/iu.test(question)?'female':/брата|отца|папы|сына|друга|мужа/iu.test(question)?'male':null;
+ const pronounOnly=pronounPositionReference(question)&&!/(?:сестры|брата|матери|мамы|отца|папы|сына|дочери|реб[её]нка|подруги|друга|коллеги|мужа|жены|партн[её]ра)/iu.test(question);
+ const expectedGender=/сестры|матери|мамы|дочери|подруги|жены/iu.test(question)||pronounOnly&&/(?<!\p{L})(?:у\s+не[её]|е[её])(?!\p{L})/iu.test(question)?'female'
+   :/брата|отца|папы|сына|друга|мужа/iu.test(question)||pronounOnly&&/(?<!\p{L})(?:у\s+него|его)(?!\p{L})/iu.test(question)?'male':null;
  const selected=forecast?.subject;
  const selectedGender=selected?.gender??(/сестра|мама|мать|дочь|жена|подруга/iu.test(selected?.label??'')?'female':/брат|папа|отец|сын|муж|друг(?!а)/iu.test(selected?.label??'')?'male':null);
+ if(pronounOnly&&selected?.relation&&!mixed&&(!expectedGender||!selectedGender||selectedGender===expectedGender))return null;
  if(selected?.relation===relation&&!mixed&&(!expectedGender||selectedGender===expectedGender))return null;
  return 'Для положений другого человека нужны его данные рождения и выбранный профиль. Сейчас нельзя переносить на него твою карту. Выбери нужного человека в разделе «Близкие люди»; если вопрос сразу о двух людях, уточни, какой показатель для кого разобрать.';
 }
@@ -34,12 +37,15 @@ export function knownServiceReply(question){
 }
 
 export function selectedPositionAnswer(question,forecast,chart){
- if(!forecast?.subject||!foreignChartReference(question)||foreignChartClarification(question,forecast,chart)||!/^\s*где\s+/iu.test(question))return null;
+ const location=/^\s*(?:а\s+)?(где|в\s+каком\s+(знаке|доме))\s+/iu.exec(question);
+ if(!location||!forecast?.subject||!foreignChartReference(question)||foreignChartClarification(question,forecast,chart)||chart?.partner)return null;
  const keys=namedChartPoints(question);
  if(keys.length!==1)return null;
- const allowed=new Set('где находится стоит расположен расположена расположено планета планеты моей моего нашей нашего сестры брата матери мамы отца папы сына дочери ребёнка ребенка подруги друга коллеги мужа жены партнера партнёра в во её его натальной карте гороскопе пожалуйста'.split(' '));
+ const allowed=new Set('а где находится стоит расположен расположена расположено планета планеты моей моего нашей нашего сестры брата матери мамы отца папы сына дочери ребёнка ребенка подруги друга коллеги мужа жены партнера партнёра в во каком знаке доме у него неё нее её ее его натальной карте гороскопе пожалуйста'.split(' '));
  if(!question.match(/[\p{L}\p{N}]+/gu)?.every(w=>allowed.has(w.toLowerCase())||namedChartPoints(w).includes(keys[0])))return null;
- const answer=calculatedFactAnswer(chart,`Где мой ${POINT_NAMES[keys[0]]} в натальной карте?`);
+ const pointName=POINT_NAMES[keys[0]];
+ const requested=location[2]?`В каком ${location[2].toLowerCase()} мой ${pointName}?`:`Где мой ${pointName} в натальной карте?`;
+ const answer=calculatedFactAnswer(chart,requested);
  return answer?`В выбранной карте: ${answer}`:null;
 }
 
@@ -52,21 +58,35 @@ export function unsupportedStrategyReply(question,chart,materials,history){
  return stem.test(sources)?null:'В доступных материалах нет проверенного описания этой стратегии. Не буду придумывать её значение. Пришли формулировку из материала — объясню её простыми словами.';
 }
 
-export function answerContractProblems(answer,{message,visitorGender,forecast,history=[]}){
+export function answerContractProblems(answer,{message,visitorGender,forecast,chart,history=[]}){
  const issues=[];
  if(wantsNoAstroTerms(message)&&PLANETS.test(answer))issues.push('Ответ должен обходиться без астрологических терминов, домов и названий планет.');
  if(asksForMeaning(message)&&(PLANETS.test(answer)||/управител|астрологическ\p{L}*\s+методик|это\s+вопрос\s+о\s+значении|можно\s+объяснить,\s+как\s+этот\s+показатель/iu.test(answer)))issues.push('Объясни мысль предыдущего ответа на обычном примере без планет, знаков и домов.');
  const opening=answer.replace(/^\s*Привет[!.,]?\s*/iu,'').split(/[.!?\n]/u)[0];
- if(isNatalOverview(message)&&PLANETS.test(opening))issues.push('Начни обзор с понятной мысли о повседневной жизни. Показатель карты назови после неё.');
+ if(isNatalOverview(message)&&(PLANETS.test(opening)||/главное\s*[—–:,-]?\s*(?:то,\s*)?что\s+(?:в\s+ней\s+)?(?:показывается|показано|видно)(?:\s*$|[.!?,])|ты\s+(?:всегда|никогда|точно|однозначно)|тебе\s+(?:всегда|обязательно)\s+нуж/iu.test(opening)))issues.push('Начни с конкретного примера или возможной особенности в повседневной жизни. Оставь место человеку узнать себя. Показатель карты назови после этого.');
  // Only direct address, not adjectives describing a planet, quoted term or third person.
  const direct=answer.replace(/«[^»]*»|“[^”]*”|"[^"\n]*"/gu,' ');
+ const userWords=[...history.filter(r=>r.role==='user').map(r=>r.content),message].join('\n');
+ const selected=chart?.subject?.kind==='selected'||Boolean(forecast?.subject?.relation);
+ const familyHistory=/детств|с\s+малых\s+лет|родител|рос(?:ла)?\s+в\s+семье/iu;
+ const pressures=[/контрол/iu,/критик/iu,/ругал/iu,/требова/iu,/отверга/iu,/наказыва/iu,/запреща/iu,/не\s+хвалили/iu,/не\s+поддерживали/iu,/не\s+принимали/iu];
+ const ownerWords=selected?/(?<!\p{L})(?:его|е[её]|ему|ей|он|она)(?!\p{L})/iu:/(?<!\p{L})(?:я|меня|мне|мои|мо[её]м)(?!\p{L})/iu;
+ const disclosed=userWords.match(/[^.!?\n]+[.!?]?/gu)?.filter(s=>familyHistory.test(s)&&ownerWords.test(s)
+   && !/\?|(?<!\p{L})(?:разве|если|вдруг|никогда|не)(?!\p{L})/iu.test(s))??[];
+ const invented=direct.split(/[.!?\n]/u).some(s=>familyHistory.test(s)
+   && !/^\s*(?:например,\s*)?(?:если|представь|допустим|у\s+некоторых\s+людей)(?!\p{L})/iu.test(s)
+   && pressures.some(theme=>theme.test(s)&&!disclosed.some(fact=>theme.test(fact))));
+ if(invented)issues.push('Не додумывай факты о воспитании и семейной истории человека. Объясни мысль на обычном примере из настоящего.');
+ if(selected && !chart?.partner && !chart?.partnerMissing && /(?:в\s+твоей\s+(?:натальной\s+)?карте|одна\s+из\s+твоих\s+сильных\s+сторон|у\s+тебя\s+(?:Солнце|Луна|Меркурий|Венера|Марс|Юпитер|Сатурн|асцендент)|тебе\s+(?:подходит|подойдёт|легче|проще|особенно\s+важно)|ты\s+(?:выражаешь|проявляешь|ценишь|склоняешься))(?!\p{L})/iu.test(direct))
+   issues.push('Опиши качества владельца выбранной карты в третьем лице. Обращение к собеседнику допустимо для вопроса или предложения поговорить с этим человеком.');
  const solitude=direct.split(/[.!?\n]/u).some(sentence=>/(?:хочется|можно|попробуй|важно|нужно|стоит)[^.!?\n]{0,40}(?:побыть|остаться)\s+(?:одной|одним)(?!\p{L}|\s+(?:целым|из)(?!\p{L}))/iu.test(sentence)
    && !/(?<!\p{L})(?:ей|ему|она|он|сестре|брату|маме|папе|подруге|другу|партн[её]ру|женщине|мужчине|девушке|парню|реб[её]нку|человеку)(?!\p{L})/iu.test(sentence));
  const gendered=solitude||/(?<!\p{L})ты\s+(?:\p{L}+\s+){0,2}(?:вежлив(?:ая|ый)|гармоничн(?:ая|ый)|тревожн(?:ая|ый)|чутк(?:ая|ий)|творческ(?:ая|ий)|прям(?:ая|ой)|активн(?:ая|ый)|добрая|добрый|чувствительн(?:ая|ый)|сильн(?:ая|ый)|мягк(?:ая|ий)|осторожн(?:ая|ый)|собранн(?:ая|ый)|одна|один|ввела|вв[её]л|указала|указал|готова|готов|должна|должен)(?![\p{L}(])/iu.test(direct)
    || /(?<!\p{L})ты\s+(?:\p{L}+\s+){0,2}(?:(?:могла|мог)\s+бы|холодна|холоден)(?!\p{L})/iu.test(direct)
    || /(?:^|[.!?\n])\s*(?:тебе\s+)?(?:не\s+)?(?:нужно|надо|обязательно|стоит)\s+быть\s+(?:(?:очень|слишком|такой|таким)\s+)?(?:идеальной|идеальным|хорошей|хорошим|сильной|сильным|удобной|удобным)(?:\s+(?:и|или)\s+(?:идеальной|идеальным|хорошей|хорошим|сильной|сильным|удобной|удобным))*(?!\p{L})(?=\s*(?:$|[.!?,;:]|чтобы(?!\p{L})|(?:подругой|другом|женщиной|мужчиной|девушкой|парнем)(?!\p{L})))/iu.test(direct);
- if(visitorGender==null&&!forecast?.subject&&!/(?:я\s+(?:родилась|родился|женщина|мужчина)|я\s+(?:была|был)|мне\s+как\s+(?:женщине|мужчине))/iu.test([message,...history.filter(r=>r.role==='user').map(r=>r.content)].join('\n'))
-   && gendered)issues.push('Пол человека неизвестен: используй нейтральные формулировки без родовых обращений, оценок вроде «идеальной подругой» и глаголов прошедшего времени о собеседнике.');
+ const assumedGender=/(?<!\p{L})(?:ты\s+(?:(?:уже|тоже|самостоятельно|вроде|очень|это)\s+){0,2}(?:сам|сама|ценна|ценен|уловил[аи]?|услышал[аи]?|устал[аи]?)|(?:от\s+чего|чего|насколько)\s+(?:ты\s+)?устал[а]?)(?!\p{L})/iu.test(direct);
+ if(visitorGender==null&&!selected&&!/(?:я\s+(?:родилась|родился|женщина|мужчина)|я\s+(?:была|был)|мне\s+как\s+(?:женщине|мужчине))/iu.test(userWords)
+   && (gendered||assumedGender))issues.push('Пол человека неизвестен: используй нейтральные формулировки без родовых обращений, оценок вроде «идеальной подругой» и глаголов прошедшего времени о собеседнике.');
  return issues;
 }
 

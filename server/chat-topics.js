@@ -30,7 +30,7 @@ const PERSON_FOR_RELATIONSHIP = /(?:кого\s+(?:(?:мне|ему|ей)\s+)?(?:
 export const isPartnerPreferenceQuestion = message => !BUSINESS_PARTNER.test(message)
   && (isStandalonePersonFit(message) || PARTNER_PREFERENCE.test(message) || PERSON_FOR_RELATIONSHIP.test(message));
 const PARTNERSHIP_CHOICE = /^\s*(?:(?:а|про|давай\s+про)\s+)?партн[её]рство[.!?…]*\s*$/iu;
-const CHART_FOLLOWUP = /^\s*(?:(?:а|и|ну)\s+)?(?:если\s+)?(?:по\s+(?:(?:моей|этой)\s+)?(?:натальной\s+)?карте|что\s+(?:говорит|показывает)\s+(?:моя\s+)?карта)[.!?…]*\s*$/iu;
+const CHART_FOLLOWUP = /^\s*(?:(?:а|и|ну)\s+)?(?:если\s+)?(?:по\s+(?:(?:моей|этой)\s+)?(?:натальной\s+)?карте|что\s+(?:говорит|показывает)\s+(?:моя\s+)?карта|что\s+в\s+(?:(?:моей|его|е[её]|этой)\s+)?карте\s+на\s+это\s+указывает|откуда\s+это\s+видно\s+(?:в|по)\s+(?:моей\s+)?карте)[.!?…]*\s*$/iu;
 export const hasPersonalReference = (message) => /(?<!\p{L})(?:я|мне|меня|мной|мо[йяёеюи](?:[а-яё]*)?|мы|нам|нас|наш[а-яё]*|сво[йяюёеих][а-яё]*)(?!\p{L})/iu.test(message);
 const LIFE_TOPIC = /сильн[а-яё]* сторон|слаб[а-яё]* сторон|талант|способност|характер|темперамент|самооценк|эмоци|границ|призвани|предназначени|реализ|заниматься|откладыва|прокрастин|уверенн|выгоран|тревож|мотиваци|восстанов|устал|отдых|раздраж|договар|говорить о|желани|выража[а-яё]* забот/iu;
 const PLANET_TOPIC = /солнц|лун[а-яё]*|меркури|венер|марс|юпитер|сатурн|уран|нептун|плутон/iu;
@@ -51,14 +51,14 @@ export function applicationClarification(question){
 }
 export const isSimplificationRequest=message=>/^\s*(?:(?:а|и|ну)\s+)?(?:если\s+)?(?:(?:объясни(?:ть)?|скажи|расскажи|ответь|можно|можешь(?:\s+(?:объяснить|сказать|рассказать|ответить))?)\s+(?:это\s+)?)?(?:(?:только|совсем|чуть|немного|ещ[её])\s+)?(?:проще|попроще|по[-\s]простому|простыми\s+словами|обычными\s+словами|без\s+(?:терминов|сложных\s+слов)|(?:по)?короче|коротко|кратко|в\s+двух\s+словах)(?:\s*,?\s*без\s+(?:планет|знаков|домов|терминов)(?:\s*(?:,|и)\s*(?:планет|знаков|домов|терминов))*)?(?:\s*,?\s*пожалуйста)?[.!?…]*\s*$/iu.test(message);
 export const wantsNoAstroTerms=message=>/по[-\s]простому|обычными\s+словами|без\s+(?:астрологическ\p{L}*\s+)?(?:терминов|сложных\s+слов|домов|планет|знаков|названий\s+(?:планет|знаков))|не\s+(?:называй|используй|упоминай)[^.!?]{0,30}(?:термин|названи\p{L}*\s+планет|планет|знак|дома|домов)/iu.test(message);
-const ON_AN_EXAMPLE = /^(?:(?:объясни|поясни|покажи|можно|если|можешь(?:\s+(?:объяснить|пояснить|показать))?)\s+(?:это\s+)?)?на\s+(?:(?:простом|конкретном|обычном|бытовом)\s+)?примере$/iu;
+const ON_AN_EXAMPLE = /^(?:(?:объясни|поясни|покажи|можно|если|можешь(?:\s+(?:объяснить|пояснить|показать))?)\s+(?:это\s+)?)?на\s+(?:(?:простом|конкретном|обычном|бытовом)\s+)?примере(?:\s+(?:разговора|диалога|переписки))?$/iu;
 const GIVE_AN_EXAMPLE = /^(?:(?:дай|приведи|покажи|можно|можешь\s+привести)\s+)?(?:(?:простой|конкретный|обычный|бытовой)\s+)?пример$/iu;
 export function isExampleFollowUp(message) {
   const text = String(message).trim().replace(/^(?:а|и|ну)\s+/iu, '')
     .replace(/(?:\s+из\s+жизни)?(?:\s*,?\s*пожалуйста)?[.!?…]*$/iu, '').trim();
   return ON_AN_EXAMPLE.test(text) || GIVE_AN_EXAMPLE.test(text);
 }
-export const asksForMeaning=message=>isExampleFollowUp(message)||/^\s*(?:(?:а|и|ну)\s+)?(?:что\s+это\s+(?:значит|зачит|хначит|означает)|что\s+имеется\s+в\s+виду|как\s+это\s+понять|объясни(?:\s+это)?|как\s+это\s+выглядит\s+на\s+практике)(?:\s+простыми\s+словами)?[.!?…]*\s*$/iu.test(message);
+export const asksForMeaning=message=>isExampleFollowUp(message)||/^\s*(?:(?:а|и|ну)\s+)?(?:(?:(?:что|ч[еёо])\s+это|это\s+(?:что|ч[еёо]))\s+(?:значит|зачит|хначит|означает)|что\s+имеется\s+в\s+виду|как\s+это\s+понять|объясни(?:\s+это)?|как\s+это\s+выглядит\s+на\s+практике)(?:\s+простыми\s+словами)?[.!?…]*\s*$/iu.test(message);
 export const isNatalOverview=message=>/^\s*что\s+(?:самое\s+)?(?:главное|важное)\s+в\s+моей\s+(?:натальной\s+)?карте[.!?…]*\s*$/iu.test(message);
 export const asksForStrengths=message=>/^\s*какие\s+(?:у\s+меня\s+)?(?:мои\s+)?сильные\s+стороны(?:\s+у\s+меня)?(?:\s+по\s+(?:моей\s+)?(?:натальной\s+)?карте)?[.!?…]*\s*$/iu.test(message);
 const DETAIL_PREFIX = String.raw`^\s*(?:(?:а|и|ну|тогда)\s+)?(?:(?:расскажи|ответь|объясни|разбери|опиши|можно|можешь(?:\s+(?:рассказать|ответить|объяснить|разобрать))?)\s+)?(?:об\s+этом\s+)?(?:(?:чуть|немного|ещ[её])\s+)?(?:подробн(?:ее|о)|поподробнее|детальнее|разв[её]рнуто)`;
@@ -93,7 +93,8 @@ export function chatTurnFormat(message, history, preference) {
 }
 export const isMeaningClarification=message=>isSimplificationRequest(message)||asksForMeaning(message);
 const UNSPECIFIED_FIT = /^\s*(?:(?:а|и|тогда)\s+)?что\s+мне\s+(?:подходит|подойд[её]т)[?!.…]*\s*$/iu;
-const dependentQuestion=message=>DEPENDENT_QUESTION.test(message)||isMeaningClarification(message)||isElaborationFollowUp(message)||CHART_FOLLOWUP.test(message)||UNSPECIFIED_FIT.test(message);
+const OPTION_FOLLOWUP = /^\s*(?:(?:а|и|ну)\s+)?(?:(?:что|какие\s+трудности|какие\s+сложности|чего)\s+[^?!.\n]{0,65}(?:в\s+каждой|в\s+обеих|у\s+каждого|в\s+обоих|в\s+каждом)(?:\s+из\s+этих)?(?:\s+(?:професси\p{L}*|вариант\p{L}*|направлени\p{L}*))?|какой\s+из\s+(?:этих\s+)?(?:вариантов|них)\s+(?:ближе|лучше))[\s?!.…]*$/iu;
+const dependentQuestion=message=>OPTION_FOLLOWUP.test(message)||DEPENDENT_QUESTION.test(message)||isMeaningClarification(message)||isElaborationFollowUp(message)||CHART_FOLLOWUP.test(message)||UNSPECIFIED_FIT.test(message);
 export function repeatedSimplification(answer,message,history=[]){
  if(!isMeaningClarification(message)&&!isElaborationFollowUp(message))return false;
  const previous=[...history].reverse().find(row=>row.role==='assistant'&&typeof row.content==='string');

@@ -17,17 +17,18 @@ import { SAFE_FALLBACK_ANSWER } from './chat-safety.js';
 import { isRelationshipQuestion, isStandalonePersonFit, partnerReadingTurn } from './chat-topics.js';
 import { groundedRelationshipAnswer, partnerConversationAnswer, readingOwnerClarification, relationshipAnswerProblems, relationshipStyleTopic, relationshipStyleAnswer } from './relationship-context.js';
 import {careerReadingProblem} from './career-reading.js';
-import { groundedNatalAnswer, wrongCalculatedClaim, personalSolarSignAnswer, plainNatalAnswer, uncertainNatalAnswer, calculatedPointMeaning, strengthFollowUpAnswer } from './chart-answer-check.js';
+import {editorialReading} from './editorial-reading.js';
+import { groundedNatalAnswer, natalOverviewAnswer, wrongCalculatedClaim, personalSolarSignAnswer, plainNatalAnswer, uncertainNatalAnswer, calculatedPointMeaning, strengthFollowUpAnswer } from './chart-answer-check.js';
 import { groundingQuestion, applicationClarification } from './chat-topics.js';
 import { isGeneralAstrologyQuestion } from './chat-grounding-scope.js';
 import { extractLearningSignal, learningSignalDiagnostics, LEARNING_SIGNAL, LEARNING_SIGNAL_INSTRUCTION } from './learning-signals.js';
-import {explanationGuidance, incompleteMoneyExplanation, calculatedMoneyExplanation, wrongMoneyRulerClaim, practicalIntentAnswer, intentAnswerProblem} from './chat-explanation.js';
+import {conversationTopicAnswer, explanationGuidance, incompleteMoneyExplanation, calculatedMoneyExplanation, wrongMoneyRulerClaim, practicalIntentAnswer, intentAnswerProblem} from './chat-explanation.js';
 import {focusedChart} from './chat-chart-focus.js';
 import {chartRecords,recordAnswerProblem,anchorRecordReply} from './chart-records.js';
 import {personalSolarSignQuestion,isMeaningClarification,isExampleFollowUp,isSimplificationRequest,repeatedSimplification,wantsNoAstroTerms,asksForMeaning,isNatalOverview,asksForStrengths,isElaborationFollowUp,hasAnsweredTopic,requestsDetailedAnswer,chatTurnFormat} from './chat-topics.js';
 import {isClearlyOffTopic, incomeRulerExplanation, chatIntent, careerReadingKind, standardCareerQuestion, requestedStepCount} from './chat-intent.js';
 import {factAnswersEnabled,calculatedFactAnswer,physicalInferenceQuestion,physicalInferenceAnswer} from './chat-fact-answers.js';
-import {basicFactExplanation} from './basic-fact-explanation.js';
+import {basicFactExplanation, plainAscendantDefinition} from './basic-fact-explanation.js';
 import {houseMentions} from './anna-method.js';
 import {chartSubject} from './chat-subject.js';
 import {foreignChartClarification,knownServiceReply,unsupportedStrategyReply,answerContractProblems,plainLanguageFallback,relationshipTimingReply,selectedPositionAnswer} from './chat-answer-contract.js';
@@ -149,7 +150,7 @@ export function firstPassSystem({message, chart = null, mode = null, history = [
     ? '\nПиши как в обычной переписке. После приветствия сразу скажи главную мысль простыми словами. В общем обзоре карты тоже начни с того, что человек может узнать о себе в обычной жизни. Опиши это как возможность: «Может быть, тебе легче договориться, когда каждый успел высказаться». Пример показывает только стиль, вывод сверяй с текущей картой. Для вопроса о жизни сначала смысл или действие, затем короткое пояснение по карте. Обычно хватает одной-двух точных опор. Если прямо спрашивают про положение, аспект или список, дай запрошенные факты полностью. Вместо канцелярских оборотов используй обычные глаголы: «обсуди», «попроси», «попробуй». Не перечисляй профессии ради объёма и не навязывай упражнения. Не выдавай предположение о человеке за факт.'
     : '';
   const conversationalDetail = everydayStyle && length !== 'short'
-    ? ' Когда это помогает объяснить мысль, задержись на одной узнаваемой мелочи: что человеку предложили, что он ответил, почему этот момент важен. Пример должен быть возможной ситуацией. Не представляй его как реальное событие из жизни собеседника. На простой вопрос достаточно прямого ответа.' : '';
+    ? ' Когда это помогает объяснить мысль, задержись на одной узнаваемой мелочи: что человеку предложили, что он ответил, почему этот момент важен. Покажи, что это придуманный пример. О детстве, семье и личном опыте человека говори только с его слов. На простой вопрос достаточно прямого ответа.' : '';
   const publication = mode!==TAROT_MODE?'\nНе устанавливай характер или тревожность как факт по карте: трактовки являются предположениями, которые человек сверяет со своим опытом.'+(wantsNoAstroTerms(message)?' Человек просит без терминов: не называй планеты, знаки, аспекты и номера домов; передай смысл обычными словами.':'')+ownership+everydayStyle+conversationalDetail:'';
   // Opt-in for isolated training/evaluation only; production keeps its existing prompt.
   if (learningSignals && mode !== TAROT_MODE && ['18','29'].includes(process.env.ANNA_TRAINING_PROMPT_VERSION)) {
@@ -277,7 +278,7 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
       });
       const contractProblems=text=>{
         if(mode===TAROT_MODE)return [];
-        const issues=answerContractProblems(text,{message,visitorGender,forecast,history});
+        const issues=answerContractProblems(text,{message,visitorGender,forecast,chart,history});
         if(careerReadingProblem(text,chart,question,career)) issues.push('Свяжи конкретную карьерную задачу с рассчитанным положением MC или, если время неизвестно, с достоверным знаком личной планеты.');
         if(expand&&chart?.subject?.kind==='selected'&&/в\s+твоей\s+(?:натальной\s+)?карте|одна\s+из\s+твоих\s+сильных\s+сторон/iu.test(text)){
           issues.push('Расчёт относится к выбранному человеку. Объясни его в третьем лице.');
@@ -293,6 +294,10 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
         return {answer,model:null,answerSource:'context',length,truncated:false,contextVersion:chatContext.version,learningSuggested:false,contextFiltered:true};
       };
       const topicFallback = () => {
+        if (mode !== TAROT_MODE) {
+          const overview = natalOverviewAnswer(chart,question,message,length);
+          if (overview) return overview;
+        }
         if (partnerTurn && chart?.relationship && !chart.partner) return groundedRelationshipAnswer(chart,length,partnerTurn,history.at(-1)?.content);
         if (explainMeaning) return practicalIntentAnswer(chart,question,length) ?? plainLanguageFallback(chart,question,length);
         if (mode!==TAROT_MODE && isNatalOverview(message) && chart?.calculated && !chart.partner) {
@@ -341,6 +346,16 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
       if(mode!==TAROT_MODE){
         const fixed=foreignChartClarification(question,forecast,chart)??knownServiceReply(question)??unsupportedStrategyReply(question,chart,materials,history)??relationshipTimingReply(question)??uncertainNatalAnswer(chart,question);
         if(fixed)return publishContext(fixed,'context-contract');
+        const definition = plainAscendantDefinition(question,message,length,history);
+        if (definition) return {...publishContext(definition,'ascendant-definition'),learningSuggested:learningSignals && question===message};
+        const editorial = editorialReading({chart,question,message,length,history,tone});
+        if (editorial) return publishContext(editorial.text,'editorial-reading',editorial.exampleKind);
+        const topicAnswer = conversationTopicAnswer(chart,question,length,history);
+        if (topicAnswer) return publishContext(topicAnswer,'conversation-topic');
+        if (history.length) {
+          const overview = natalOverviewAnswer(chart,question,message,length);
+          if (overview) return publishContext(overview,'natal-overview');
+        }
         const explainStyleChart = question !== message && /^\s*(?:а\s+)?по\s+(?:моей\s+)?(?:натальной\s+)?карте[?!.…]*\s*$/iu.test(message);
         const simplify = isMeaningClarification(message);
         const styleQuestion = (explainStyleChart || expand || simplify) && !applicationClarification(question) ? question.split('\nУточнение: ')[0] : message;
@@ -350,7 +365,8 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
         }
         const relationshipStyle = relationshipStyleTopic(styleQuestion);
         if (relationshipStyle && !chart?.partner) {
-          const text = relationshipStyleAnswer(chart, relationshipStyle, styleQuestion, length, { explainChart: explainStyleChart, plain: simplify, example: isExampleFollowUp(message), previous: history.at(-1)?.content });
+          const example = isExampleFollowUp(message);
+          const text = relationshipStyleAnswer(chart, relationshipStyle, styleQuestion, length, { explainChart: explainStyleChart, plain: simplify, example, previous: example ? previousAnswers.join('\n') : previousAnswers.at(-1) });
           const hasPlacement = chart?.relationship?.needs?.some(point =>
             ['moon','venus'].includes(point.key) && !chart.uncertainPositions?.includes(point.key));
           const kind = hasPlacement && !explainStyleChart ? relationshipStyle : null;
@@ -368,11 +384,14 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
             const text = groundedRelationshipAnswer(chart, length, 'chart', history.at(-1)?.content);
             return publishContext(text, 'partner-chart-explanation');
           }
-          const plainPartner = isSimplificationRequest(message) || isExampleFollowUp(message) || (simplify && isStandalonePersonFit(styleQuestion));
-          const initialPortrait = partnerTurn === 'portrait' && isStandalonePersonFit(message);
+          const priorUserIndex = history.findLastIndex(turn => turn.role === 'user');
+          const followsChartReading = simplify && priorUserIndex >= 0
+            && partnerReadingTurn(history[priorUserIndex].content, history.slice(0,priorUserIndex)) === 'chart';
+          const plainPartner = isSimplificationRequest(message) || isExampleFollowUp(message) || (simplify && isStandalonePersonFit(styleQuestion)) || followsChartReading;
+          const initialPortrait = partnerTurn === 'portrait' && (isStandalonePersonFit(message) || /(?<!\p{L})мужик(?:а)?(?!\p{L})/iu.test(message));
           if (chart.relationship?.requireOverview && !applicationClarification(question) && (plainPartner || isElaborationFollowUp(message) && expand || initialPortrait)) {
             const style = isExampleFollowUp(message) ? 'example' : plainPartner ? 'plain' : 'normal';
-            const text = partnerConversationAnswer(chart, length, style, history.at(-1)?.content);
+            const text = partnerConversationAnswer(chart, length, style, style === 'normal' ? previousAnswers.at(-1) : previousAnswers.join('\n'));
             if (text) return publishContext(text, 'partner-conversation','partner');
           }
         }

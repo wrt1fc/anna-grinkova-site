@@ -2,7 +2,7 @@
 import { api, readEvents } from './api.js';
 import { $, app, planLine, visitorName } from './state.js?v=4';
 import { closeSheet, node, openSheet } from './sheet.js';
-import { activeIdeaDraw, bindIdeas, refreshIdeas, resetIdeas, setIdeasBusy } from './chat-ideas.js?v=5';
+import { activeIdeaDraw, bindIdeas, refreshIdeas, resetIdeas, setIdeasBusy } from './chat-ideas.js?v=6';
 
 const MAX_CHARS = 600;
 const HISTORY_ITEMS = 6;

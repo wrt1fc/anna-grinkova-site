@@ -12,8 +12,15 @@ const FALLBACK = {
   money: ['Какой подход к деньгам мне ближе?', 'Что помогает мне больше зарабатывать?', 'Как мне увереннее обращаться с деньгами?'],
   relationships: ['Что для меня важно в отношениях?', 'Как я выражаю заботу?', 'Как мне легче договариваться с партнёром?'],
 };
-const fallbackQuestions = (group = topic) => (FALLBACK[group] ?? FALLBACK.work).map((text) => context().profileId
-  ? text.replace(/мне/g, 'ему').replace(/меня/g, 'него').replace(/Как я /g, 'Как он ').replace(/ у меня/g, ' у него') : text);
+const SELECTED_FALLBACK = {
+  work: ['Какая работа этому человеку подходит?', 'Какие у этого человека сильные стороны?', 'Что поможет этому человеку расти в профессии?'],
+  money: ['Какой подход к деньгам этому человеку ближе?', 'Что помогает этому человеку больше зарабатывать?', 'Как этому человеку увереннее обращаться с деньгами?'],
+  relationships: ['Что для этого человека важно в отношениях?', 'Как этот человек выражает заботу?', 'Как этому человеку легче договариваться с партнёром?'],
+};
+const fallbackQuestions = (group = topic) => {
+  const questions = context().profileId ? SELECTED_FALLBACK : FALLBACK;
+  return questions[group] ?? questions.work;
+};
 
 function pick(question) {
   if (busy || loading) return;

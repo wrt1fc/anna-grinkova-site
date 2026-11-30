@@ -71,8 +71,8 @@ const placement = p => `${p.name} в ${SIGN_PREPOSITIONAL[p.sign]}`;
 
 // Wanting to receive support and showing care are different conversational questions.
 export function relationshipStyleTopic(message) {
-  if (/^\s*(?:а\s+)?как\s+(?:я|он|она)\s+(?:обычно\s+)?(?:выражаю|проявляю|показываю|выражает|проявляет|показывает)\s+(?:свою\s+)?(?:симпатию\s+и\s+)?заботу[?!.…]*\s*$/iu.test(message)) return 'care';
-  if (/^\s*(?:а\s+)?что\s+(?:для\s+(?:меня|него|не[её])|мне|ему|ей)\s+(?:особенно\s+)?важно\s+в\s+отношениях[?!.…]*\s*$/iu.test(message)) return 'needs';
+  if (/^\s*(?:а\s+)?как\s+(?:я|он|она|этот\s+человек)\s+(?:обычно\s+)?(?:выражаю|проявляю|показываю|выражает|проявляет|показывает)\s+(?:свою\s+)?(?:симпатию\s+и\s+)?заботу[?!.…]*\s*$/iu.test(message)) return 'care';
+  if (/^\s*(?:а\s+)?что\s+(?:для\s+(?:меня|него|не[её]|этого\s+человека)|мне|ему|ей|этому\s+человеку)\s+(?:особенно\s+)?важно\s+в\s+отношениях[?!.…]*\s*$/iu.test(message)) return 'needs';
   return null;
 }
 
@@ -108,6 +108,12 @@ const EVERYDAY_EXCHANGE = {
 };
 const sceneFor = sign => `Представь, что ${EVERYDAY_EXCHANGE[sign]}.`;
 
+function conversationScene(sign, previous, closing) {
+  const scene=sceneFor(sign);
+  if(!previous.includes(scene))return scene+' '+closing;
+  return 'Можно посмотреть на это с другой стороны. Вместо того чтобы угадывать, чего хочется близкому, можно '+CARE_EXAMPLES[sign]+'. А потом спросить: «Тебе сейчас так удобно или хочется по-другому?»';
+}
+
 export function partnerConversationAnswer(chart, length, style, previous = '') {
   const seventh = chart.relationship.seventhHouse;
   const points = stableNeeds(chart);
@@ -115,8 +121,8 @@ export function partnerConversationAnswer(chart, length, style, previous = '') {
   const sign = seventh?.sign ?? point?.sign;
   if (!sign) return null;
   const opening = `${chart.subject?.kind === 'selected' ? 'Этому человеку' : 'Тебе'} может быть хорошо с тем, кто ${PARTNER_BEHAVIOUR[sign]}.`;
-  if (style === 'example') return `${sceneFor(sign)} Вот как это может выглядеть между двоими.`;
-  if (style === 'plain') return `Это видно по поступкам. Например, человек ${PARTNER_BEHAVIOUR[sign]}. Такая мелочь может многое значить в паре.`;
+  if (style === 'example') return conversationScene(sign,previous,'Вот как это может выглядеть между двоими.');
+  if (style === 'plain') return conversationScene(sign,previous,'В такой момент простой поступок близкого говорит о многом.');
   if (length === 'short') {
     const pointInChart = seventh ? `7-й дом в ${SIGN_PREPOSITIONAL[sign]}` : placement(point);
     return `${opening} В карте на это указывает ${pointInChart}.`;
@@ -148,7 +154,7 @@ export function relationshipStyleAnswer(chart, topic, message, length, { explain
   const point = needs.find(p => p.key === preferred) ?? needs.find(p => ['moon', 'venus'].includes(p.key));
   if (!point) return 'В эти сутки меняются положения, по которым можно разобрать этот вопрос. Уточни время рождения в профиле.';
   const sign = point.sign;
-  if (example) return `${sceneFor(sign)} ${topic === 'care' ? 'Такой маленький жест и есть забота.' : 'В такой момент легко почувствовать, что рядом свой человек.'}`;
+  if (example) return conversationScene(sign,previous,topic === 'care' ? 'Такой маленький жест и есть забота.' : 'В такой момент легко почувствовать, что рядом свой человек.');
   if (plain) return topic === 'care'
     ? `Это про готовность ${CARE_EXAMPLES[sign]}. У другого человека остаётся ощущение, что его услышали.`
     : `Речь о том, с кем легко быть собой. Здесь особенно ценен человек, который ${PARTNER_BEHAVIOUR[sign]}.`;

@@ -1,6 +1,6 @@
 import {POINT_NAMES} from './astro-chart.js';
 import {SIGN_PREPOSITIONAL} from './anna-method.js';
-import {isExampleFollowUp, isMeaningClarification, wantsNoAstroTerms} from './chat-topics.js';
+import {isElaborationFollowUp, isExampleFollowUp, isMeaningClarification, wantsNoAstroTerms} from './chat-topics.js';
 import {requestedStepCount} from './chat-intent.js';
 
 // Everyday examples of the career themes in config/natal-texts.json (sections.mc).
@@ -151,13 +151,18 @@ export function careerReading(chart, message, length, kind) {
   const mars = chart.calculated.positions?.mars;
   const action = mars && !chart.uncertainPositions?.includes('mars') ? ACTION_STYLE[mars.sign] : null;
   if (isExampleFollowUp(lastQuestion) && !count) {
-    if (kind === 'growth') return `Например, ${GROWTH_RESULT[point.sign]}. Так в повседневной работе и проявляется умение ${GROWTH_SKILL[point.sign]}.`;
+    if (kind === 'growth') return 'Допустим, предстоит ' + trial + '. Можно выбрать один момент, где полезно ' + GROWTH_SKILL[point.sign] + ', и попросить коллегу заметить, что поменялось.';
     if (kind === 'careerChart') return SIMPLE_EXAMPLE[point.sign];
     return `Допустим, нужно ${trial}.` + (action ? ` Для начала можно ${action}.` : ' Когда будет готов первый вариант, можно показать его тому, кому он нужен, и узнать, что стоит изменить.');
   }
+  if (kind === 'growth' && isElaborationFollowUp(lastQuestion) && !count) {
+    return 'Давай возьмём один обычный рабочий день. ' + WORKDAY[point.sign] +
+      '\\n\\nДля роста здесь полезно выбрать одну часть задачи и спросить коллегу: «Что в следующий раз сэкономит нам обоим время?» Ответ обычно конкретнее оценки «всё хорошо». Можно проверить его совет на следующей задаче и сравнить, что изменилось.' +
+      fact + (action && !plain && point.key!=='mars' ? ' А Марс ' + signLocation(mars.sign) + ' подсказывает, с чего начать: ' + action + '.' : '');
+  }
   if (isMeaningClarification(lastQuestion) && !count) {
     if (kind === 'careerChart') return `По карте здесь можно присмотреться к задачам, где нужно ${theme}. В обычный рабочий день это может означать, например, ${trial}.`;
-    return kind === 'growth' ? GROWTH_EXAMPLE[point.sign] : SIMPLE_EXAMPLE[point.sign];
+    return kind === 'growth' ? 'Смысл в том, чтобы ' + GROWTH_SKILL[point.sign] + '. Вот по чему это заметно: ' + GROWTH_RESULT[point.sign] + '.' : SIMPLE_EXAMPLE[point.sign];
   } else if (kind === 'careerChart' && !count) {
     intro += fact;
     if (length !== 'short' && action && point.key !== 'mars') {
@@ -193,4 +198,42 @@ export function careerReading(chart, message, length, kind) {
     intro += `\n\nВот как это может выглядеть в рабочий день. ${WORKDAY[point.sign]}`;
   }
   return intro;
+}
+
+export function careerComparisonAnswer(chart, question, length, options) {
+  const point = careerPoint(chart);
+  if (!point || !EXAMPLES[point.sign]) return null;
+  const [topic, ...clarifications] = question.split('\nУточнение: ');
+  const last = clarifications.at(-1) ?? topic;
+  const difficult = /сложн|трудн|чего\s+опасаться/iu.test(last);
+  const basis = /указывает|откуда\s+это\s+видно|^а?\s*по\s+(?:моей\s+)?карте/iu.test(last);
+  const plain = plainReading(question);
+  if (clarifications.length && !difficult && !basis && !plain && !isElaborationFollowUp(last)
+    && !/какой\s+из\s+(?:этих\s+)?(?:вариантов|них)/iu.test(last)) return null;
+  const [first, second] = options;
+  const theme = EXAMPLES[point.sign][0];
+  const fit = options.filter(option=>option.strengths.includes(point.sign));
+  const preference = fit.length===1
+    ? 'Я бы начала с направления «' + fit[0].name.toLowerCase() + '».'
+    : 'У этих вариантов есть общая сторона: в обоих можно ' + theme + '.';
+  if (difficult) {
+    return first.name + ' — ' + first.hard + '.\n\n' + second.name + ' — ' + second.hard
+      + '.' + (length === 'short' ? '' : ' По карте ориентир такой: где даже после неудачной пробы хочется вернуться к задаче и ' + GROWTH_SKILL[point.sign] + '?');
+  }
+  const tasks = first.name + ' — ' + first.task + '.\n' + second.name + ' — ' + second.task + '.';
+  if (plain) return 'Можно устроить маленькую пробу на одном проекте.\n' + tasks + ' К какой задаче хочется вернуться завтра?';
+  const fact = careerBasis(point, length).trim();
+  if (basis) {
+    const mars = chart.calculated.positions?.mars;
+    const action = point.key !== 'mars' && mars && !chart.uncertainPositions?.includes('mars') && ACTION_STYLE[mars.sign];
+    const fitLine = fit.length===1 ? 'Из этих двух направлений лучше всего эту сторону показывает ' + fit[0].name.toLowerCase() + '.' : 'Эта сторона нужна в обеих профессиях.';
+    return (point.key === 'mc' ? 'Я опираюсь здесь на MC ' + signLocation(point.sign) + ' — точку карты, связанную с профессией.' : fact) + ' Это подсказка искать задачи, где можно ' + theme + '. ' + fitLine
+      + (action && length !== 'short' ? ' Ещё я смотрю на Марс ' + signLocation(mars.sign) + '. Он описывает, как взяться за дело: ' + action + '. Такой навык пригодится и там, где нужно придумать решение, и там, где нужно его проверить.' : '');
+  }
+  if (length === 'short') {
+    const choice = first.name + ' или ' + second.name.toLowerCase() + '? ';
+    return choice + preference + (fit.length===1 ? ' Ориентир — возможность ' + theme + '.' : '') + ' ' + fact;
+  }
+  return preference + (fit.length===1 ? ' Здесь важно ' + theme + '.' : '') + '\n\n' + tasks + '\n\n' + fact +
+    (length==='detailed' ? ' На каждую пробу можно отвести по полчаса. Самое показательное — к какой части хочется вернуться, когда первый черновик уже есть и пора что-то переделывать.' : '');
 }
