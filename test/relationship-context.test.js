@@ -64,6 +64,11 @@ test('generic alternatives and contradictory ruler houses fail validation', () =
     chart, 'medium', { turn: 'portrait' }), true);
   assert.equal(relationshipAnswerProblems(valid.replace('Тебе может быть хорошо с человеком', 'Тебе нужен человек'),
     { ...chart, subject: { kind: 'selected' } }, 'medium', { turn: 'portrait' }), true);
+  const reusedParagraph = 'Представь, как вы обсуждаете разные планы на вечер. Для обоих важно предложить своё и спокойно решить, как провести время вместе.';
+  const last = valid + '\n\n' + reusedParagraph;
+  const next = 'Венера в Овне. ' + 'Когда речь заходит о совместных делах, важны конкретные поступки. '.repeat(4) + '\n\n' + reusedParagraph;
+  assert.equal(relationshipAnswerProblems(next, chart, 'medium', { turn: 'partnership', requireOverview: false }), false);
+  assert.equal(relationshipAnswerProblems(next, chart, 'medium', { turn: 'partnership', previous: last, requireOverview: false }), true);
   const ruler=chart.relationship.seventhHouse.rulers[0];
   assert.ok(relationshipAnswerProblems(valid+` ${ruler.name} в ${ruler.house===9?8:9}-м доме.`,chart));
   assert.ok(relationshipAnswerProblems(valid+' 7-й дом в '+(chart.relationship.seventhHouse.sign==='Стрелец'?'Овне':'Стрельце')+'.',chart));

@@ -95,6 +95,9 @@ export function partnerOwnerClarification(question, owner) {
 
 function repeatsPartnerReply(answer, previous) {
   if (!previous) return false;
+  const paragraphs = text => text.toLocaleLowerCase('ru').split(/\n\s*\n/u).map(p => p.trim());
+  const priorParagraphs = new Set(paragraphs(previous));
+  if (paragraphs(answer).some(p => p.length >= 100 && priorParagraphs.has(p))) return true;
   const sentences = text => text.toLocaleLowerCase('ru').replace(/^привет[!.,]?\s*/u, '').split(/[.!?…\n]+/u).map(s => s.trim());
   const last = new Set(sentences(previous));
   const repeated = sentences(answer).filter(s => s.length >= 35 && last.has(s)).join(' ');
