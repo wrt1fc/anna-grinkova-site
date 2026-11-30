@@ -61,7 +61,12 @@ export function isExampleFollowUp(message) {
 }
 export const asksForMeaning=message=>isExampleFollowUp(message)||/^\s*(?:(?:а|и|ну)\s+)?(?:(?:(?:что|ч[еёо])\s+это|это\s+(?:что|ч[еёо]))\s+(?:значит|зачит|хначит|означает)|что\s+имеется\s+в\s+виду|как\s+это\s+понять|объясни(?:\s+это)?|как\s+это\s+выглядит\s+на\s+практике)(?:\s+простыми\s+словами)?[.!?…]*\s*$/iu.test(message);
 export const isNatalOverview=message=>/^\s*что\s+(?:самое\s+)?(?:главное|важное)\s+в\s+моей\s+(?:натальной\s+)?карте[.!?…]*\s*$/iu.test(message);
-export const asksForStrengths=message=>/^\s*какие\s+(?:у\s+меня\s+)?(?:мои\s+)?сильные\s+стороны(?:\s+у\s+меня)?(?:\s+по\s+(?:моей\s+)?(?:натальной\s+)?карте)?[.!?…]*\s*$/iu.test(message);
+export function asksForStrengths(message) {
+  const subject=message.trim().replace(/[.!?…]+$/u,'').trim()
+    .replace(/^(?:(?:а|и|ну|теперь|тогда)\s*,?\s+)+/iu,'')
+    .replace(/\s+по\s+(?:моей\s+)?(?:натальной\s+)?карте$/iu,'');
+  return /^(?:(?:какие\s+(?:у\s+меня\s+)?|(?:расскажи\s+)?про\s+)(?:мои\s+)?сильные\s+стороны(?:\s+у\s+меня)?|(?:что\s+)?насч[её]т\s+(?:моих\s+)?сильных\s+сторон|расскажи\s+о\s+(?:моих\s+)?сильных\s+сторонах)$/iu.test(subject);
+}
 const DETAIL_PREFIX = String.raw`^\s*(?:(?:а|и|ну|тогда)\s+)?(?:(?:расскажи|ответь|объясни|разбери|опиши|можно|можешь(?:\s+(?:рассказать|ответить|объяснить|разобрать))?)\s+)?(?:об\s+этом\s+)?(?:(?:чуть|немного|ещ[её])\s+)?(?:подробн(?:ее|о)|поподробнее|детальнее|разв[её]рнуто)`;
 const DETAIL_FOLLOWUP = new RegExp(DETAIL_PREFIX + String.raw`(?:\s+об\s+этом)?(?:\s*,?\s*пожалуйста)?[.!?…]*\s*$`, 'iu');
 const DETAIL_NAMED = new RegExp(DETAIL_PREFIX + String.raw`\s+(?:про|о|об|как|почему|что)\s+\p{L}`, 'iu');

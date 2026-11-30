@@ -17,7 +17,7 @@ test('an illustration and a sober short restatement use the same chart without r
    const {answer,length}=await writer.answer({...turn,history,chart,forecast:null});
    if(!history.length)assert.match(answer,/Луна в Скорпионе/u);
    else if(turn.tone==='playful')assert.match(answer,/рабочий чат/iu);
-   else {assert.equal(length,'short');assert.ok(answer.length<50);assert.doesNotMatch(answer,/чат|Скорпион|Луна/iu);}
+   else {assert.equal(length,'short');assert.equal(answer.trim().split(/\s+/u).length,2);assert.doesNotMatch(answer,/чат|Скорпион|Луна/iu);}
    assert.notEqual(answer,history.at(-1)?.content);
    history.push({role:'user',content:message},{role:'assistant',content:answer});
  }

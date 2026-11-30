@@ -97,6 +97,8 @@ test('combined signs use one sentence when requested and do not guess an uncerta
 test('unknown times still allow stable placements, and an informational question can leave a missing chart',()=>{
  const q='Дату рождения знаю, а время только примерно. Ты точно можешь назвать мой восходящий знак?';
  assert.match(answer(q,noTime),/Приблизительного времени может не хватить/u);
+ for(const ask of ['Без времени рождения можно точно сказать, какой у меня асцендент?', 'Не знаю время рождения. Как определить мой асцендент?'])
+   assert.match(answer(ask,noTime),/^Без времени рождения точно определить асцендент нельзя\./u,ask);
  const next='А что в моей карте можно посмотреть и без часов?';
  const a=answer(next,{...noTime,uncertainPositions:['moon']},history(q));
  assert.match(a,/Солнце в Весах/u);assert.doesNotMatch(a,/Луна|куспид/u);
@@ -110,4 +112,15 @@ test('a return from an unrelated topic gives the requested position without a pe
  const prior=history('Как распаковать файл?');
  assert.equal(answer('Ладно, вернёмся к карте. В каком знаке у меня Марс?',mine,prior),'Марс в Деве.');
  assert.equal(answer('Тогда про меня: в каком доме у меня Луна?',mine,prior),'Луна в 3-м доме.');
+});
+
+test('switching from a client conversation to a planet house gives the requested personal fact',()=>{
+ const prior=history('Как ответить клиенту, который просит скидку?', 'Можно чуть мягче?');
+ for(const ask of ['Теперь другой вопрос: в каком доме моя Венера?', 'А теперь сменим тему. В каком доме у меня Венера?']){
+   assert.equal(answer(ask,mine,prior),'Венера в 3-м доме.');
+   assert.match(answer(ask,noTime,prior),/дом не определён без точного времени рождения/u);
+   assert.match(answer(ask,sisters,prior),/себе|свой профиль/u);
+ }
+ for(const ask of ['Теперь другой вопрос: в каком доме Венера у моей сестры?', 'Теперь другой вопрос: в каком доме моя транзитная Венера?', 'Теперь другой вопрос: в каком доме моя Венера? Объясни простыми словами.', 'Предположим, что это моя карта. В каком доме моя Венера?'])
+   assert.equal(natalFactTurn(ask,prior),null,ask);
 });

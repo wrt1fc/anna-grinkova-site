@@ -1,7 +1,7 @@
 import {POINT_NAMES} from './astro-chart.js';
 import {namedChartPoints} from './chart-answer-check.js';
 import {foreignChartClarification} from './chat-answer-contract.js';
-import {ownPointQuestion, positionText} from './chat-fact-answers.js';
+import {ownPointQuestion, personalFactRequest, positionText} from './chat-fact-answers.js';
 import {foreignChartReference} from './chat-subject.js';
 import {personalSolarSignQuestion} from './chat-topics.js';
 
@@ -16,7 +16,7 @@ const WORDS_FOR_SIGN=new Set('а и тогда скажи назови напи�
 const OTHER_TIMING=/транзит|сегодня|завтра|сейчас\s+на\s+небе|прогресси|дирекци|соляр/iu;
 const UNKNOWN_TIME=/без\s+(?:(?:точного|указанного)\s+)?(?:времени|час(?:ов|а))|врем[яени].{0,35}(?:примерн|приблизит|неизвестно|не\s+знаю)|не\s+знаю.{0,15}врем/iu;
 const COMPARE_TWO=/чем\s+отлич|разниц|в\s+каких\s+знаках|назови|каки[ех]|какой/iu;
-const scopeLead=/^(?:(?:а|и|ну|ладно|хорошо|тогда)[,:]?\s+)*(?:(?:верн[её]мся\s+к\s+(?:моей\s+)?карте|(?:снова\s+)?про\s+меня)\s*[.!?:,—]+\s*)/iu;
+const scopeLead=/^(?:(?:а|и|ну|ладно|хорошо|тогда|теперь)[,:]?\s+)*(?:верн[её]мся\s+к\s+(?:моей\s+)?карте|(?:снова\s+)?про\s+меня|(?:другой|новый|ещ[её]\s+один)\s+вопрос|сменим\s+тему)\s*[.!?:,—]+\s*/iu;
 const planetName='(?:'+Object.values(POINT_NAMES).join('|')+')';
 const signOwner='(?:мо[йяеё]|его|е[её]|у\\s+(?:меня|него|не[её]))';
 const ownedPlanet='(?:'+signOwner+'\\s+'+planetName+'|'+planetName+'\\s+у\\s+(?:меня|него|не[её]))';
@@ -67,7 +67,7 @@ export function natalFactTurn(message,history=[]) {
   if(BOTH_SIGNS.test(question) && /знак/iu.test(question) && COMPARE_TWO.test(question) && PERSONAL.test(question) && !/дом|управител|аспект|как\s+проявля/iu.test(question))
     return {kind:'both',anchor:question,personal:true,compact:BRIEF.test(question)||/только\s+знак/iu.test(question)};
   if(UNKNOWN_TIME.test(question) && /восходящ\p{L}*\s+знак|асцендент/iu.test(question) && !/луна|солнце|меркурий|венера|марс|управител|середин\p{L}*\s+неба/iu.test(question))
-    return {kind:'ascTime',personal:false};
+    return {kind:'ascTime',approximate:/примерн|приблизит|без\s+точного\s+времени/iu.test(question),personal:false};
   if(UNKNOWN_TIME.test(question) && /что\s+(?:(?:тогда|же|в\s+моей\s+карте)\s+)?можно|что\s+(?:видно|известно)|какие\s+положения/iu.test(question)
       && /карт|рождени/iu.test(question+' '+prior) && !RELATIVE.test(question))
     return {kind:'available',anchor:question,personal:PERSONAL.test(question)||PERSONAL.test(prior)};
@@ -92,8 +92,11 @@ export function natalFactTurn(message,history=[]) {
   // A conversational lead sometimes precedes a complete, independent fact request.
   const afterBirth=question.match(/(?:не\s+(?:вв[её]л[аи]?|вводил[аи]?|указывал[аи]?|указал[аи]?).{0,22}(?:рождения|данные))[.!?]\s*(?:ты\s+(?:уже\s+)?знаешь[, ]+)?(.+)$/iu)?.[1];
   const focus=afterBirth??unwrapped;
-  if(focus!==question && ownPointQuestion(focus,'position'))
-    return {kind:'position',key:namedChartPoints(focus)[0],anchor:focus,personal:true,houseOnly:/в\s+каком\s+доме/iu.test(focus),signOnly:/в\s+каком\s+знаке/iu.test(focus)};
+  if(focus!==question) {
+    const request=personalFactRequest(focus);
+    if(request?.kind==='positions')
+      return {kind:'position',key:request.points[0],anchor:focus,personal:true,houseOnly:request.houseOnly,signOnly:request.signOnly};
+  }
   return null;
 }
 
@@ -105,7 +108,9 @@ export function natalFactReply(turn,chart,forecast) {
   if(!turn)return null;
   if(turn.kind==='venus')return 'В астрологии Венера связана с тем, что нам нравится и как мы проявляем симпатию. Например, один человек скажет о своих чувствах прямо, а другой запомнит любимую песню и пришлёт её в нужный момент.';
   if(turn.kind==='motionDefinition')return 'Буква R обозначает ретроградное движение. С Земли кажется, будто планета на время движется по небу в обратную сторону. Это пометка о её видимом движении в момент рождения.';
-  if(turn.kind==='ascTime')return 'Приблизительного времени может не хватить. Восходящий знак меняется в течение суток. Если знаешь хотя бы промежуток, можно проверить, остаётся ли знак тем же от начала до конца этого промежутка.';
+  if(turn.kind==='ascTime')return turn.approximate
+    ? 'Приблизительного времени может не хватить. Восходящий знак меняется в течение суток. Если знаешь хотя бы промежуток, можно проверить, остаётся ли знак тем же от начала до конца этого промежутка.'
+    : 'Без времени рождения точно определить асцендент нельзя. Восходящий знак меняется в течение суток, поэтому одной даты и города недостаточно.';
   if(turn.kind==='available'&&!turn.personal)return 'По дате можно посмотреть знаки планет, если они не менялись в течение суток. Точное время понадобится, чтобы определить дома и восходящий знак.';
   if(chart?.partner||chart?.partnerMissing)return null;
   if(!turn.key && (turn.kind==='signOnly'||turn.kind==='motion'))return 'Какую планету посмотреть?';

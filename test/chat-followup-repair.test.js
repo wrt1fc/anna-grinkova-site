@@ -1,5 +1,5 @@
 import {test}from'node:test';import assert from'node:assert/strict';
-import{groundingQuestion,repeatedSimplification,requestsDetailedAnswer}from'../server/chat-topics.js';
+import{asksForStrengths,groundingQuestion,repeatedSimplification,requestsDetailedAnswer}from'../server/chat-topics.js';
 import{chartContext}from'../server/chat-grounding.js';
 import{createLocalChat}from'../server/local-chat.js';
 import{plainNatalAnswer}from'../server/chart-answer-check.js';
@@ -10,6 +10,27 @@ import{intentAnswerProblem}from'../server/chat-explanation.js';
 import{answerContractProblems}from'../server/chat-answer-contract.js';
 const profile={birthUtc:'1990-05-15T09:30:00Z',birthTime:'12:30',birthLatitude:55.75,birthLongitude:37.62};
 const stream=text=>({ok:true,body:new ReadableStream({start(c){c.enqueue(new TextEncoder().encode(JSON.stringify({response:text,done:true,done_reason:'stop'})+'\n'));c.close();}})});
+
+test('a new question about strengths after interview coaching uses the chart for personal traits',async()=>{
+ const history=[
+  {role:'user',content:'Мне тревожно перед собеседованием. Как мне подготовиться?'},
+  {role:'assistant',content:'Выбери случай, о котором можно рассказать работодателю.'},
+  {role:'user',content:'Расскажи подробнее'},
+  {role:'assistant',content:'Начни с вопроса, на котором боишься растеряться.'}
+ ];
+ const birth={...profile,birthUtc:'2002-10-09T00:02:00Z',birthTime:'04:02'};
+ const chat=createLocalChat({model:'fixture',fetchImpl:async()=>assert.fail('Calculated strengths should answer the new topic')});
+ for(const message of ['А про сильные стороны по моей карте?', 'А что насчёт моих сильных сторон?']){
+  assert.equal(groundingQuestion(message,history),message);
+  const {chart}=chartContext(birth,message,new Date(),{history});
+  const {answer,answerSource}=await chat.answer({message,chart,history,forecast:null});
+  assert.equal(answerSource,'context');
+  assert.match(answer,/сильных сторон — умение .+Солнцем в Весах/u);
+  assert.match(answer,/Меркурий в Деве/u);
+  assert.doesNotMatch(answer,/собеседован|работодател/u);
+ }
+ for(const distinct of ['А про сильные стороны моей сестры?', 'А про сильные стороны моего резюме?', 'Про сильные стороны без моей карты?'])assert.equal(asksForStrengths(distinct),false);
+});
 
 test('suggested questions get a direct strength, a work plan and distinct money answers',async()=>{
  const strengths='Какие у меня сильные стороны?';
