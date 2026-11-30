@@ -111,7 +111,7 @@ const sceneFor = sign => `Представь, что ${EVERYDAY_EXCHANGE[sign]}.
 function conversationScene(sign, previous, closing) {
   const scene=sceneFor(sign);
   if(!previous.includes(scene))return scene+' '+closing;
-  return 'Можно посмотреть на это с другой стороны. Вместо того чтобы угадывать, чего хочется близкому, можно '+CARE_EXAMPLES[sign]+'. А потом спросить: «Тебе сейчас так удобно или хочется по-другому?»';
+  return 'Представь обычный вечер после работы. Есть возможность '+CARE_EXAMPLES[sign]+'. Можно спросить: «Тебе сейчас так удобно или хочется по-другому?» Ответ подскажет, что действительно поможет.';
 }
 
 export function partnerConversationAnswer(chart, length, style, previous = '') {

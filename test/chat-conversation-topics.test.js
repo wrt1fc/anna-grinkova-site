@@ -123,3 +123,28 @@ test('wanting to combine two jobs keeps the actual question; a conjunction in th
   assert.equal(advance([],combined).answer,null);
   assert.deepEqual(careerOptions('Выбираю между дизайном и аналитикой. С чего начать?')?.map(o=>o.name),['Дизайн','Аналитика']);
 });
+
+test('expanded career answer renders a paragraph break',()=>{
+  const topic='Что поможет мне расти в профессии?';
+  const {chart}=chartContext(profile,topic);
+  const answer=careerReading(chart,topic+'\nУточнение: Расскажи подробнее','detailed','growth');
+  assert.match(answer,/\n\nДля роста/u);
+  assert.doesNotMatch(answer,/\\n/u);
+});
+
+test('moving from a partner portrait to coworkers grounds communication in Mercury and provides actual dialogue on request',()=>{
+  const history=[{role:'user',content:'Какой мужик мне нужен?'},{role:'assistant',content:'Важны доверие и близость.'}];
+  const turn=advance(history,'А как мне легче договариваться с коллегами?');
+  assert.match(turn.answer,/Меркурий в Деве/u);
+  assert.match(turn.answer,/кто возьмёт задачу/u);
+  assert.doesNotMatch(turn.answer,/партн[её]р|доход|выгод|зараб|отношени/iu);
+  const basis=advance(history,'А по карте?');
+  assert.match(basis.answer,/Меркурий в Деве/u);
+  assert.doesNotMatch(basis.answer,/по-разному понимают слово/u);
+  const sample=advance(history,'А как это сформулировать?');
+  assert.match(sample.answer,/^—[^\n]+\n—/u);
+  assert.doesNotMatch(sample.answer,/Меркурий|партн[её]р|доход/iu);
+  const selected=advance([],'Как ему легче договариваться с коллегами?',{kind:'selected',relation:'sibling',gender:'male'});
+  assert.match(selected.answer,/Меркурий в Деве/u);
+  assert.doesNotMatch(selected.answer,/твоей карте|тебе подойдёт/iu);
+});

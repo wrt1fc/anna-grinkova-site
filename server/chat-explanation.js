@@ -1,10 +1,10 @@
 import {careerOptions} from './career-options.js';
-import {isElaborationFollowUp, isExampleFollowUp, isMeaningClarification, wantsNoAstroTerms} from './chat-topics.js';
+import {isColleagueNegotiation, isElaborationFollowUp, isExampleFollowUp, isMeaningClarification, wantsNoAstroTerms} from './chat-topics.js';
 import style from '../config/chat-explanation.json' with {type:'json'};
 import {POINT_NAMES} from './astro-chart.js';
 import {careerReadingKind,chatIntent, incomeRulerExplanation, intentGuidance, requestedStepCount} from './chat-intent.js';
 import {careerReading, careerComparisonAnswer} from './career-reading.js';
-import {asksAboutMoney,houseMentions,SIGN_PREPOSITIONAL} from './anna-method.js';
+import {asksAboutMoney,elementOf,houseMentions,SIGN_PREPOSITIONAL} from './anna-method.js';
 import {assertedNatalText,namedChartPoints} from './chart-answer-check.js';
 
 const PLANET_FORMS = {sun:'Солнц',moon:'Лун',mercury:'Меркур',venus:'Венер',mars:'Марс',jupiter:'Юпитер',saturn:'Сатурн',uranus:'Уран',neptune:'Нептун',pluto:'Плутон'};
@@ -345,10 +345,36 @@ function everydayConversation(topic, last, length) {
     (length==='short' ? '' : ' Хорошее начало звучит просто: «Хочу обсудить сроки. Вот что сейчас происходит…»') +
     (length==='detailed' ? '\n\nЕсли сложно ответить на ходу, можно прямо сказать: «Дай мне минуту свериться с задачами». А в конце перескажи решение одной фразой: «Правильно понимаю, что сначала делаем вот это, а ко второму возвращаемся в четверг?»' : '');
 }
+const MERCURY_AT_WORK = {
+  earth:'начинать с конкретной детали: кто возьмёт задачу и по чему будет понятно, что она закончена',
+  air:'проговорить оба предложения вслух и услышать, в чём они на самом деле расходятся',
+  water:'сначала спросить, что коллегу беспокоит в предложенном решении, и дать время на ответ',
+  fire:'назвать желаемый результат в начале встречи и сразу предложить первый шаг',
+};
+function colleagueNegotiationAnswer(chart, question, length) {
+  const owner = workChartOwner(chart, question);
+  if (owner) return owner;
+  const last = question.split('\nУточнение: ').at(-1);
+  if (isExampleFollowUp(last) || /как\s+(?:это\s+)?(?:сказать|сформулировать)|что\s+сказать\s+коллег|подскажи\s+формулировку/iu.test(last)) {
+    return '— Давай сверимся. Мне нужен черновик в четверг, чтобы в пятницу успеть показать его клиенту. А у тебя какой срок?\n— К четвергу успею собрать цифры, но не сделать слайды.\n— Тогда в четверг жду таблицу, а слайды соберу по ней. Так подойдёт?';
+  }
+  if (isMeaningClarification(last) || wantsNoAstroTerms(question)) return 'Полезно пересказать договорённость одной фразой: «Значит, я готовлю текст, а ты в четверг смотришь цифры. Верно?» Если вы поняли друг друга по-разному, это выяснится сразу.';
+  const mercury = chart?.calculated?.positions?.mercury;
+  const reliable = SIGN_PREPOSITIONAL[mercury?.sign] && !chart?.uncertainPositions?.includes('mercury') && (chart.calculated.angles?.mc || Array.isArray(chart.uncertainPositions));
+  const chartTip = reliable && MERCURY_AT_WORK[elementOf(mercury.sign)];
+  const basis = chartTip ? ' В карте Меркурий ' + (mercury.sign==='Лев'?'во ':'в ') + SIGN_PREPOSITIONAL[mercury.sign] + '. В рабочих разговорах это подсказка ' + chartTip + '.' : '';
+  const explicit = /по\s+(?:(?:моей|его|е[её]|натальной)\s+)*карте/iu.test(last);
+  if (explicit && !chartTip) return 'Чтобы привязать ответ к карте, нужны данные рождения с надёжным положением Меркурия. Пока можно уточнить у коллеги, что должно получиться и к какому сроку.';
+  if (explicit && last !== question) return basis.trim() + ' Это можно проверить в ближайшем разговоре: после встречи каждый своими словами говорит, о чём договорились. По разнице формулировок сразу видно, что ещё стоит уточнить.';
+  if (length==='short') return 'Начать проще с одного вопроса: «Что нам нужно получить к пятнице?» Потом стоит сверить, кто какую часть берёт.' + basis;
+  const core = 'Когда двое по-разному понимают слово «срочно», помогает уточнить, что должно получиться и к какому дню. Можно начать так: «Что тебе нужно от меня к пятнице, чтобы ты мог продолжить свою часть?»';
+  return core + basis + (length==='detailed' ? '\n\nЕсли приоритеты разошлись, стоит по очереди назвать, почему каждый настаивает на своём сроке. Одному нужен готовый файл для клиента, другому хватает двух цифр до созвона. После этого проще предложить промежуточный результат. В конце можно записать одну общую фразу со сроком и ответственным.' : '');
+}
 export function conversationTopicAnswer(chart, question, length, history = []) {
   if (!question || chart?.partner || chart?.partnerMissing) return null;
   const turns = question.split('\nУточнение: ');
   const topic = turns[0];
+  if (isColleagueNegotiation(topic)) return colleagueNegotiationAnswer(chart, question, length);
   const options = careerOptions(topic);
   if (options) return workChartOwner(chart, question) || careerComparisonAnswer(chart, question, length, options);
   return incomeConversationAnswer(chart, question, length) || everydayConversation(topic, turns.at(-1), length);

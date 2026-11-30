@@ -29,6 +29,7 @@ test('every published question has a relevant reading for the active profile, in
       const {answer} = await writer.answer({message,history:[],chart,forecast:null,length:'medium'});
       const context = gender + ' ' + message + ' → ' + answer;
       assert.doesNotMatch(answer,/выбери.*карту|добавь.*дату|уточнить данные рождения|важно время рождения|нужно время рождения|не указаны|undefined|\{action\}|почему не работает/iu,context);
+      assert.doesNotMatch(answer,/может помочь возможность|может возможность|договориться обычно проще, если договориться/iu,context);
       assert.equal(wrongCalculatedClaim(answer,chart),false,context);
       assert.ok(answer.length > 65,context);
     }
@@ -123,5 +124,25 @@ test('advice for the same Mercury differs with the task and money confidence get
     const {answer} = await writer.answer({message,chart,history:[],length:'medium',forecast:null});
     assert.match(answer,match,message);
     if (message.includes('увереннее')) assert.doesNotMatch(answer,/по понятным статьям|в день поступления/iu);
+  }
+});
+
+test('criteria for choosing a vacancy and a reading of suitable work answer different questions', async () => {
+  for (const [profile,subject,choice,fit] of [
+    [own,null,'Что помогает мне выбирать работу?','Какая работа мне подходит?'],
+    [close,{relation:'partner',gender:'male'},'Что помогает ему выбирать работу?','Какая работа ему подходит?'],
+  ]) {
+    const get = async (message,history=[]) => {
+      const {chart} = chartContext(profile,message,now,{history,subject});
+      const {answer} = await writer.answer({message,history,chart,length:'medium',forecast:null});
+      assert.equal(wrongCalculatedClaim(answer,chart),false,message);
+      return answer;
+    };
+    const first = await get(choice);
+    const second = await get(fit);
+    assert.match(first,/сравнить вакансии/iu);
+    assert.match(first,/на собеседовании можно спросить/iu);
+    assert.doesNotMatch(second,/сравнить вакансии|на собеседовании можно спросить/iu);
+    assert.match(await get('А по карте?',[{role:'user',content:choice},{role:'assistant',content:first}]),/при сравнении вакансий здесь важен Марс/iu);
   }
 });

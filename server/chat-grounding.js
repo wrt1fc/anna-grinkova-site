@@ -1,3 +1,4 @@
+import {isColleagueNegotiation} from './chat-topics.js';
 import {personalCareerComparison} from './career-options.js';
 // What a chat question is grounded in besides the day forecast: the calculated natal chart with Anna's money method,
 // the partner's chart for compatibility questions, and matching fragments of her materials. Shared by the live chat
@@ -49,7 +50,7 @@ export function chartContext(profile, message, now = new Date(), { partner = nul
   const scope=applicationClarification(question);
   const compatibility = (!scope||scope==='отношениях')&&asksAboutCompatibility(question);
   const owner = chartSubject(subject);
-  const careerReading = careerReadingKind(question) || personalCareerComparison(question);
+  const careerReading = careerReadingKind(question) || personalCareerComparison(question) || isColleagueNegotiation(question);
   const styleTopic = !scope && relationshipStyleTopic(question.split('\nУточнение: ')[0]);
   const relationship = scope === 'отношениях' || !scope && (Boolean(styleTopic) || isRelationshipQuestion(question));
   const selectedRelationship = owner.kind === 'selected' && relationship

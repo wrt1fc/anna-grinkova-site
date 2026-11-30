@@ -384,6 +384,10 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
             const text = groundedRelationshipAnswer(chart, length, 'chart', history.at(-1)?.content);
             return publishContext(text, 'partner-chart-explanation');
           }
+          if (partnerTurn === 'partnership' && chart.relationship) {
+            const text = groundedRelationshipAnswer(chart,length,'partnership',previousAnswers.at(-1));
+            return publishContext(text,'partnership-reading','partner');
+          }
           const priorUserIndex = history.findLastIndex(turn => turn.role === 'user');
           const followsChartReading = simplify && priorUserIndex >= 0
             && partnerReadingTurn(history[priorUserIndex].content, history.slice(0,priorUserIndex)) === 'chart';

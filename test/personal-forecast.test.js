@@ -76,3 +76,21 @@ test('personal prose starts with meaning and leaves technical detail in traced t
   assert.ok(forecast.personalThemes.every(theme => theme.fact.includes('орб')));
   assert.ok(!forecast.reading.body.includes(forecast.reading.action));
 });
+
+test('a recurring leading aspect keeps its theme but the second calculated aspect changes the advice',()=>{
+  const birth={birthUtc:'2002-10-09T00:02:00Z',birthTime:'04:02',birthLatitude:55.7558,birthLongitude:37.6173};
+  const [first,second]=['2026-12-05','2026-12-06'].map(date=>personalForecastForDate(date,birth,1));
+  assert.equal(first.reading.theme,second.reading.theme);
+  for(const f of [first,second]){
+    assert.deepEqual([f.personalThemes[0].basis.transit,f.personalThemes[0].basis.natal,f.personalThemes[0].house],['sun','jupiter',4]);
+    assert.match(f.reading.body,/дома|семь[её]й|семейн/iu);
+    assert.doesNotMatch([f.reading.body,f.reading.action,f.reading.question].join(' '),/примени это к сфере|связано со сферой|присмотрись к сфере/iu);
+    assert.equal(f.reading.question.match(/\?/gu)?.length,1);
+  }
+  assert.equal(first.personalThemes[1].basis.natal,'mercury');
+  assert.equal(second.personalThemes[1].basis.natal,'venus');
+  assert.match(first.reading.action,/договор[её]нност|уточни|детал/iu);
+  assert.match(second.reading.action,/отношени|ожидани|близк/iu);
+  assert.notEqual(first.reading.action,second.reading.action);
+  assert.notEqual(first.reading.body,second.reading.body);
+});

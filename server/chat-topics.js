@@ -93,8 +93,10 @@ export function chatTurnFormat(message, history, preference) {
 }
 export const isMeaningClarification=message=>isSimplificationRequest(message)||asksForMeaning(message);
 const UNSPECIFIED_FIT = /^\s*(?:(?:а|и|тогда)\s+)?что\s+мне\s+(?:подходит|подойд[её]т)[?!.…]*\s*$/iu;
+export const isColleagueNegotiation = question=>/^\s*(?:(?:а|и|ну)\s+)?как\s+(?:(?:мне|ему|ей|легче|лучше|проще|научиться)\s+){0,3}(?:договариваться|договориться|находить\s+общий\s+язык)\s+с\s+коллег(?:ами|ой)(?:\s+по\s+(?:(?:моей|его|е[её]|натальной)\s+)*карте)?[.?!…\s]*$/iu.test(question.split('\nУточнение: ')[0]);
+const COLLEAGUE_PHRASE = /^\s*(?:(?:а|и|ну)\s+)?(?:как\s+(?:это\s+)?(?:сказать|сформулировать)(?:\s+коллег[ае])?|что\s+сказать\s+коллег[ае]|подскажи\s+формулировку)[?!.…\s]*$/iu;
 const OPTION_FOLLOWUP = /^\s*(?:(?:а|и|ну)\s+)?(?:(?:что|какие\s+трудности|какие\s+сложности|чего)\s+[^?!.\n]{0,65}(?:в\s+каждой|в\s+обеих|у\s+каждого|в\s+обоих|в\s+каждом)(?:\s+из\s+этих)?(?:\s+(?:професси\p{L}*|вариант\p{L}*|направлени\p{L}*))?|какой\s+из\s+(?:этих\s+)?(?:вариантов|них)\s+(?:ближе|лучше))[\s?!.…]*$/iu;
-const dependentQuestion=message=>OPTION_FOLLOWUP.test(message)||DEPENDENT_QUESTION.test(message)||isMeaningClarification(message)||isElaborationFollowUp(message)||CHART_FOLLOWUP.test(message)||UNSPECIFIED_FIT.test(message);
+const dependentQuestion=message=>COLLEAGUE_PHRASE.test(message)||OPTION_FOLLOWUP.test(message)||DEPENDENT_QUESTION.test(message)||isMeaningClarification(message)||isElaborationFollowUp(message)||CHART_FOLLOWUP.test(message)||UNSPECIFIED_FIT.test(message);
 export function repeatedSimplification(answer,message,history=[]){
  if(!isMeaningClarification(message)&&!isElaborationFollowUp(message))return false;
  const previous=[...history].reverse().find(row=>row.role==='assistant'&&typeof row.content==='string');
@@ -120,7 +122,7 @@ export function groundingQuestion(message, history = []) {
     else if (PARTNERSHIP_CHOICE.test(question) && topic && isPartnerPreferenceQuestion(topic) && !APPLICATION_CLARIFICATION.test(scoped)) scoped = question;
     else if (!dependentQuestion(question)) { topic = question; scoped = null; }
   }
-  if (!topic || partnership && (!isPartnerPreferenceQuestion(topic) || APPLICATION_CLARIFICATION.test(scoped))) return message;
+  if (!topic || COLLEAGUE_PHRASE.test(message) && !isColleagueNegotiation(topic) || partnership && (!isPartnerPreferenceQuestion(topic) || APPLICATION_CLARIFICATION.test(scoped))) return message;
   const retainScope = scoped && !partnership && !APPLICATION_CLARIFICATION.test(message);
   return [topic, ...(retainScope ? [scoped] : []), message].join('\nУточнение: ');
 }
