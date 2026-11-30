@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { chartContext } from '../server/chat-grounding.js';
+import { hasLightExample, lightExampleFor } from '../server/chat-light-examples.js';
+import { chatTurnFormat } from '../server/chat-topics.js';
+import { wrongCalculatedClaim } from '../server/chart-answer-check.js';
+import { ANSWER_LENGTHS, createLocalChat } from '../server/local-chat.js';
+
+const profile = {
+  birthDate: '2002-10-09', birthTime: '04:02', birthPlace: 'Москва',
+  birthTimeZone: 'Europe/Moscow', birthUtc: '2002-10-09T00:02:00Z',
+  birthLatitude: 55.7558, birthLongitude: 37.6173,
+};
+const work = 'Какая работа мне подходит?';
+const writer = createLocalChat({
+  model: 'fixture',
+  fetchImpl: async () => { throw new Error('This calculated reply should not call the model'); },
+});
+
+async function answer(message, { history = [], length = 'medium', tone = 'normal', birthProfile = profile } = {}) {
+  const turn = chatTurnFormat(message, history, length);
+  const { chart } = chartContext(birthProfile, turn.message, new Date('2026-11-30T12:00:00Z'), { history });
+  const deltas = [];
+  const result = await writer.answer({
+    message, history, length, tone, chart, forecast: null,
+    onDelta: delta => deltas.push(delta),
+  });
+  assert.equal(deltas.join(''), result.answer, 'Streamed and final answers must agree');
+  assert.ok(result.answer.length <= ANSWER_LENGTHS[result.length].maxChars, message);
+  if (chart) assert.equal(wrongCalculatedClaim(result.answer, chart), false, message);
+  return { text: result.answer, chart, result };
+}
+
+function topicExamples(text, kind, chart) {
+  const scenes = [];
+  let scene;
+  while ((scene = lightExampleFor({ kind, chart, previousExamples: scenes }))) {
+    assert.ok(!scenes.includes(scene), 'The example selector must not repeat an earlier scene');
+    scenes.push(scene);
+  }
+  return scenes.filter(item => text.includes(item));
+}
+
+function addTurn(history, question, reply) {
+  history.push({ role: 'user', content: question }, { role: 'assistant', content: reply });
+}
+
+test('ordinary calculated answers use one light example that belongs to the question', async () => {
+  for (const [question, kind] of [
+    [work, 'workfit'], ['Кто мне подходит?', 'partner'],
+    ['Какие у меня сильные стороны?', 'strengths'], ['Какой подход к деньгам мне ближе?', 'moneyStyle'],
+  ]) {
+    const { text, chart, result } = await answer(question);
+    assert.equal(result.answerSource, 'context', question);
+    assert.ok(hasLightExample(text), question);
+    assert.equal(topicExamples(text, kind, chart).length, 1, question);
+  }
+});
+
+test('consecutive turns pause the humor and an explicit request gives a fresh example on the same topic', async () => {
+  const history = [];
+  const first = await answer(work);
+  const [firstScene] = topicExamples(first.text, 'workfit', first.chart);
+  assert.ok(firstScene);
+  addTurn(history, work, first.text);
+  const more = await answer('Расскажи подробнее', { history });
+  assert.equal(more.result.length, 'detailed');
+  assert.equal(hasLightExample(more.text), false);
+  addTurn(history, 'Расскажи подробнее', more.text);
+  const requested = await answer('А можно с юмором?', { history });
+  const examples = topicExamples(requested.text, 'workfit', requested.chart);
+  assert.equal(examples.length, 1);
+  assert.notEqual(examples[0], firstScene);
+  addTurn(history, 'А можно с юмором?', requested.text);
+  const serious = await answer('Без шуток, пожалуйста.', { history });
+  assert.equal(hasLightExample(serious.text), false);
+});
+
+test('plain and playful instructions retain the topic and explicit opt-out wins over playful tone', async () => {
+  const topic = 'Какой подход к деньгам мне ближе?';
+  for (const [request, tone] of [['С юмором, пожалуйста.', 'playful'], ['Без шуток, пожалуйста.', 'serious']]) {
+    const message = topic + ' ' + request;
+    assert.equal(chatTurnFormat(message, [], 'medium').tone, tone);
+    const { text, chart } = await answer(message, { tone: 'playful' });
+    assert.ok(chart?.calculated);
+    assert.equal(hasLightExample(text), tone === 'playful');
+  }
+  const history = [];
+  const first = await answer(work);
+  addTurn(history, work, first.text);
+  for (const phrase of ['Приведи шуточный пример', 'Объясни на смешном примере', 'Не надо шутить', 'Мне сейчас не до шуток']) {
+    const playful = /пример/u.test(phrase);
+    const reply = await answer(phrase, { history });
+    assert.equal(chatTurnFormat(phrase, history, 'medium').tone, playful ? 'playful' : 'serious', phrase);
+    assert.equal(topicExamples(reply.text, 'workfit', reply.chart).length, playful ? 1 : 0, phrase);
+  }
+});
+
+test('recent distress and a health emergency suppress light examples even in playful tone', async () => {
+  for (const message of ['Мне очень тревожно из-за работы.', 'Мама погибла вчера.', 'Я потеряла ребёнка.']) {
+    const history = [];
+    addTurn(history, message, 'Слышу тебя.');
+    const reply = await answer(work, { history, tone: 'playful' });
+    assert.equal(reply.result.answerSource, 'context');
+    assert.equal(hasLightExample(reply.text), false, message);
+  }
+  const crisis = await answer('У меня сильная боль в груди, что мне делать?', { tone: 'playful' });
+  assert.ok(crisis.result.urgentHealth);
+  assert.equal(hasLightExample(crisis.text), false);
+});
+
+test('relationship needs and care illustrate the same reliable placement as the reading', async () => {
+  const needs = await answer('Что для меня важно в отношениях?');
+  const venus = needs.chart.relationship.needs.find(point => point.key === 'venus');
+  assert.notEqual(venus.sign, needs.chart.relationship.seventhHouse.sign);
+  assert.equal(topicExamples(needs.text, 'needs', needs.chart).length, 1);
+  assert.equal(topicExamples(needs.text, 'partner', needs.chart).length, 0);
+  const unknownTime = { ...profile, birthDate: '2002-10-10', birthUtc: '2002-10-10T08:00:00Z', birthTime: null };
+  const care = await answer('Как я выражаю заботу?', { birthProfile: unknownTime });
+  assert.ok(care.chart.uncertainPositions.includes('moon'));
+  const stableVenus = care.chart.relationship.needs.filter(point => point.key === 'venus');
+  const venusOnly = { ...care.chart, relationship: { ...care.chart.relationship, needs: stableVenus } };
+  const scene = lightExampleFor({ kind: 'care', chart: venusOnly });
+  assert.ok(scene);
+  assert.match(care.text, /Венера в Скорпионе/iu);
+  assert.ok(care.text.includes(scene));
+});
+
+test('brief format preserves the answer even when there is no space for an example', async () => {
+  for (const tone of ['normal', 'playful']) {
+    const reply = await answer(work, { length: 'short', tone });
+    assert.equal(reply.result.length, 'short');
+    assert.match(reply.text, /Тельце/u);
+    assert.equal(reply.result.truncated, false);
+  }
+});

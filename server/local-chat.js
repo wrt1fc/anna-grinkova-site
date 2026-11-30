@@ -9,7 +9,8 @@ import {astroReference} from './astro-reference.js';
 import {methodicReference} from './methodic-reference.js';
 import {astroFactProblems} from './astro-fact-guard.js';
 import { ollamaGenerateUrl } from './ollama.js';
-import { conversationalOpening, hasFormalAddress, hasInstructionEcho } from './chat-style.js';
+import { conversationalOpening, hasFormalAddress, hasInstructionEcho, needsSeriousTone } from './chat-style.js';
+import { hasLightExample, lightExampleFor } from './chat-light-examples.js';
 import {urgentHealthReply} from './urgent-health.js';
 import {financialDecisionReply} from './financial-safety.js';
 import { SAFE_FALLBACK_ANSWER } from './chat-safety.js';
@@ -93,7 +94,8 @@ export function chatPrompt({ message, history, forecast, visitorName = null, vis
   const facts = process.env.ANNA_TRAINING_PROMPT_VERSION==='29' && mode!==TAROT_MODE && !/Институт|(?:курс|обучени)[^.!?]{0,40}Анн|Анн[^.!?]{0,40}(?:курс|обучени)/iu.test(message)
     ? chatContext.facts.filter(fact=>!fact.startsWith('Углублённое изучение астропсихологии можно продолжить')) : chatContext.facts;
   return JSON.stringify({ facts, ...(reference?{reference}:{}), ...(methodics?{methodics}:{}), materials, forecast, ...(promptChart ? { chart: promptChart } : {}), ...(mode ? { mode } : {}), history, visitorName, visitorGender, length,
-    ...(selectedTone && chatContext.tones?.[selectedTone] ? { tone: selectedTone, toneInstruction: chatContext.tones[selectedTone].instruction } : {}),
+    ...(selectedTone === 'serious' ? { toneInstruction:'Ответь тепло и по существу, без шуток, иронии и забавных сравнений.' }
+      : selectedTone && chatContext.tones?.[selectedTone] ? { tone: selectedTone, toneInstruction: chatContext.tones[selectedTone].instruction } : {}),
     lengthInstruction: answerSize(mode, length).instruction, question: message });
 }
 
@@ -239,15 +241,36 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
   const signalProtocol=learningSignals||process.env.CHAT_MODEL_PROTOCOL==='19';
   return {
     async answer({ message, history, forecast, visitorName = null, visitorGender = null, signal, length = DEFAULT_ANSWER_LENGTH, materials = [], chart = null, mode = null, tone = null, onDelta = null, temperature = 0.25, qualityRetry = false, styleRetry = false, factRetry = false, factCorrection = '', explanationRetry = false, lengthRetry = false }) {
-      if (mode !== TAROT_MODE) ({ message, length } = chatTurnFormat(message, history, length));
+      if (mode !== TAROT_MODE) {
+        const formatted = chatTurnFormat(message, history, length);
+        message = formatted.message;
+        length = formatted.length;
+        tone = formatted.tone ?? tone;
+      }
       const expand = mode !== TAROT_MODE && requestsDetailedAnswer(message,history);
       const size = answerSize(mode, length);
       if (!size) throw new Error('Unknown answer length');
       const question = groundingQuestion(message, history);
+      const serious = mode !== TAROT_MODE && needsSeriousTone(question, history, tone);
+      const previousAnswers = history.filter(item => item.role === 'assistant').map(item => item.content);
+      // An explicit request can follow an earlier illustration. Otherwise give
+      // the conversation room, especially in a short reply or a list of steps.
+      const useExample = mode !== TAROT_MODE && !serious && !requestedStepCount(question)
+        && (tone === 'playful' || length !== 'short' && !isMeaningClarification(message) && !hasLightExample(previousAnswers.at(-1)));
+      const illustrate = (text, kind) => {
+        if (!kind || !useExample || !text) return text;
+        const scene = lightExampleFor({kind,chart,previousExamples:previousAnswers});
+        if (scene && conversationalOpening(text,history).length + scene.length + 2 <= size.maxChars) return text + '\n\n' + scene;
+        return text;
+      };
       const explainMeaning = mode !== TAROT_MODE && asksForMeaning(message);
       const career = mode !== TAROT_MODE ? careerReadingKind(question) : null;
       const partnerTopic = mode !== TAROT_MODE && !chart?.partner && !chart?.partnerMissing ? partnerReadingTurn(message,history) : null;
       const partnerTurn = wantsNoAstroTerms(message) || explainMeaning ? null : partnerTopic;
+      const original = question.split('\nУточнение: ')[0];
+      const intent = chatIntent(question);
+      const lightTopic = career || relationshipStyleTopic(original) || (asksForStrengths(original) ? 'strengths'
+        : partnerTopic ? 'partner' : ['moneyStyle','moneyConfidence'].includes(intent) ? intent : null);
       const relationshipProblem = text => relationshipAnswerProblems(text,chart,length,{
         requireOverview: !explainMeaning && !wantsNoAstroTerms(message) && partnerTurn !== 'partnership',
         turn: partnerTurn, previous: history.at(-1)?.role === 'assistant' ? history.at(-1).content : '',
@@ -262,8 +285,8 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
         return issues;
       };
       const recordProblem = text => !explainMeaning && !(career && isSimplificationRequest(message)) && process.env.ANNA_CHART_FOCUS==='30' && mode!==TAROT_MODE && recordAnswerProblem(text,chart,question);
-      const publishContext=(text,reason)=>{
-        const answer=conversationalOpening(text,history);
+      const publishContext=(text,reason,exampleKind)=>{
+        const answer=conversationalOpening(illustrate(text,exampleKind),history);
         if(answer.length>size.maxChars)throw new Error('Context clarification exceeds answer size');
         onDecision?.({stage:'publication',source:'server-context',changed:true,reason});
         onDelta?.(answer,answer);
@@ -301,6 +324,7 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
           || process.env.CHAT_FACT_GUARD === '1' && mode !== TAROT_MODE && astroFactProblems(fixed,{question:message,chart}).length) {
           throw new Error('Local chat fallback failed answer validation');
         }
+        if (!truncated && chart?.calculated) fixed = illustrate(fixed,lightTopic);
         onDelta?.(fixed, fixed);
         onDecision?.({stage:'publication',source:'server-fallback',changed:true,reason:Object.keys(flags).filter(k=>flags[k]===true).join(',')||'validation'});
         return {answer:fixed,model:null,answerSource:'server-fallback',length,truncated,contextVersion:chatContext.version,groundedFallback:true,learningSuggested:false,...flags};
@@ -322,12 +346,15 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
         const styleQuestion = (explainStyleChart || expand || simplify) && !applicationClarification(question) ? question.split('\nУточнение: ')[0] : message;
         if (simplify && asksForStrengths(styleQuestion) && chart?.subject?.kind === 'visitor') {
           const text = strengthFollowUpAnswer(chart, isExampleFollowUp(message));
-          if (text) return publishContext(text, 'strength-follow-up');
+          if (text) return publishContext(text, 'strength-follow-up','strengths');
         }
         const relationshipStyle = relationshipStyleTopic(styleQuestion);
         if (relationshipStyle && !chart?.partner) {
           const text = relationshipStyleAnswer(chart, relationshipStyle, styleQuestion, length, { explainChart: explainStyleChart, plain: simplify, example: isExampleFollowUp(message), previous: history.at(-1)?.content });
-          return publishContext(text, 'relationship-' + relationshipStyle);
+          const hasPlacement = chart?.relationship?.needs?.some(point =>
+            ['moon','venus'].includes(point.key) && !chart.uncertainPositions?.includes(point.key));
+          const kind = hasPlacement && !explainStyleChart ? relationshipStyle : null;
+          return publishContext(text, 'relationship-' + relationshipStyle,kind);
         }
         if (partnerTopic || chart?.relationship?.requireOverview && !chart.partner && !chart.partnerMissing) {
           const owner = chartSubject(chart?.subject ?? forecast?.subject);
@@ -346,7 +373,7 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
           if (chart.relationship?.requireOverview && !applicationClarification(question) && (plainPartner || isElaborationFollowUp(message) && expand || initialPortrait)) {
             const style = isExampleFollowUp(message) ? 'example' : plainPartner ? 'plain' : 'normal';
             const text = partnerConversationAnswer(chart, length, style, history.at(-1)?.content);
-            if (text) return publishContext(text, 'partner-conversation');
+            if (text) return publishContext(text, 'partner-conversation','partner');
           }
         }
         if((explainMeaning||isSimplificationRequest(message))&&!history.some(turn=>turn.role==='assistant'))return publishContext('Какую мысль нужно пояснить? Пришли фразу, и я объясню её простыми словами.','meaning-needs-context');
@@ -359,18 +386,22 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
           const standardTurn = question === message || expand || requestedStepCount(message) || /^\s*(?:а\s+)?по\s+(?:моей\s+)?карте[?.!…]*\s*$/iu.test(message);
           if (chart?.calculated && (plainCareer || standardTurn && standardCareerQuestion(question))
               && (career !== 'growth' || chart.calculated.angles?.mc || chart.calculated.positions?.mercury)) {
-            return publishContext(practicalIntentAnswer(chart,question,length),plainCareer ? 'plain-career' : 'calculated-career');
+            return publishContext(practicalIntentAnswer(chart,question,length),plainCareer ? 'plain-career' : 'calculated-career',career);
           }
         }
         if(!forecast?.subject&&!chart?.partner&&!chart?.partnerMissing&&chart?.subject?.kind!=='selected'){
+          if (tone === 'playful' && isExampleFollowUp(message) && ['moneyStyle','moneyConfidence'].includes(intent)) {
+            const explanation = practicalIntentAnswer(chart,original,'short');
+            return publishContext(explanation,'practical-topic',intent);
+          }
           const standardQuestion=question===message ? message
             : expand&&isElaborationFollowUp(message)&&!applicationClarification(question) ? question.split('\nУточнение: ')[0] : '';
-          const intent=chatIntent(standardQuestion);
-          const standardWork=intent==='workfit'&&/^\s*какая\s+(?:работа|профессия)\s+мне\s+под(?:ходит|ойд[её]т)[.!?…]*\s*$/iu.test(standardQuestion);
-          const standardMoney=['moneyStyle','moneyConfidence'].includes(intent)&&/^\s*(?:какой\s+подход\s+к\s+деньгам\s+мне\s+ближе|как\s+мне\s+увереннее\s+обращаться\s+с\s+деньгами)[.!?…]*\s*$/iu.test(standardQuestion);
-          if(standardWork||standardMoney)return publishContext(practicalIntentAnswer(chart,standardQuestion,length),'practical-topic');
+          const standardIntent=chatIntent(standardQuestion);
+          const standardWork=standardIntent==='workfit'&&/^\s*какая\s+(?:работа|профессия)\s+мне\s+под(?:ходит|ойд[её]т)[.!?…]*\s*$/iu.test(standardQuestion);
+          const standardMoney=['moneyStyle','moneyConfidence'].includes(standardIntent)&&/^\s*(?:какой\s+подход\s+к\s+деньгам\s+мне\s+ближе|как\s+мне\s+увереннее\s+обращаться\s+с\s+деньгами)[.!?…]*\s*$/iu.test(standardQuestion);
+          if(standardWork||standardMoney)return publishContext(practicalIntentAnswer(chart,standardQuestion,length),'practical-topic',standardIntent);
           if(length!=='detailed'&&asksForStrengths(message)&&chart?.calculated?.positions?.sun&&!chart.solarSignUncertain&&!chart.uncertainPositions?.includes('sun')){
-            return publishContext(groundedNatalAnswer(chart,message,length),'calculated-strengths');
+            return publishContext(groundedNatalAnswer(chart,message,length),'calculated-strengths','strengths');
           }
         }
       }
@@ -424,7 +455,8 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
                 : 'Опирайся на рассчитанный 7-й дом и его основного управителя. Свяжи реальные положения с поступками в паре. Если точного времени нет, возьми только стабильное положение планеты в знаке и не называй дома.'
               : 'Возьми одно положение из chart и объясни его простыми словами.')
             : ''),
-          prompt: chatPrompt({ message, history: mode === TAROT_MODE ? history : historyForQuestion(history, message), forecast, visitorName, visitorGender, length, materials, chart, mode, tone }),
+          prompt: chatPrompt({ message, history: mode === TAROT_MODE ? history : historyForQuestion(history, message), forecast, visitorName, visitorGender, length, materials, chart, mode,
+            tone:serious ? 'serious' : useExample && lightTopic ? 'playful' : tone }),
         }),
         // Also stops generation when the visitor presses Stop or leaves the page.
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,

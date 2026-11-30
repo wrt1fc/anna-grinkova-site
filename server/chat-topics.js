@@ -1,4 +1,5 @@
 // Shared by routing, grounding and answer checks; everyday wording matters as much as astrology terms.
+import { humorDirection } from './chat-style.js';
 const PARTNER_NOUN = String.raw`(?<!\p{L})(?:партн[её]р(?:а|ша|шу|ка|ку|ы|ов)?|мужчин[ауы]?|женщин[ауы]?|мужик(?:а|и)?|парень|парн(?:[яи]|ей)|девушк[ауи]|мужа?|жен[ау]|супруг[ау]?|спутни(?:ка?|ц[ау])\s+жизни)(?!\p{L})`;
 const PARTNER_WORD = new RegExp(PARTNER_NOUN, 'iu');
 const NONROMANTIC_ROLE = String.raw`(?:(?:по|для|в|на)\s+(?:(?:совместн|командн)\p{L}*\s+)?(?:бизнес|работ|компан|проект|танц|спорт|игр|должност|ваканси|команд)\p{L}*)`;
@@ -82,10 +83,13 @@ function separateLengthInstruction(message) {
  return {message:match.groups.topic.trim(), length:/^(?:подроб|разв)/iu.test(match.groups.style) ? 'detailed' : 'short'};
 }
 export function chatTurnFormat(message, history, preference) {
- return separateLengthInstruction(message) ?? {
+ const humor = humorDirection(message);
+ if (humor) message = humor.message;
+ const turn = separateLengthInstruction(message) ?? {
    message,
    length: requestsDetailedAnswer(message,history) ? 'detailed' : isSimplificationRequest(message) ? 'short' : preference,
  };
+ return humor ? {...turn, tone:humor.tone} : turn;
 }
 export const isMeaningClarification=message=>isSimplificationRequest(message)||asksForMeaning(message);
 const UNSPECIFIED_FIT = /^\s*(?:(?:а|и|тогда)\s+)?что\s+мне\s+(?:подходит|подойд[её]т)[?!.…]*\s*$/iu;
@@ -103,14 +107,14 @@ export function repeatedSimplification(answer,message,history=[]){
  return a.size+b.size>0&&2*common/(a.size+b.size)>=0.9;
 }
 export function groundingQuestion(message, history = []) {
-  message = separateLengthInstruction(message)?.message ?? message;
+  message = chatTurnFormat(message, history).message;
   const partnership = PARTNERSHIP_CHOICE.test(message);
   if (!dependentQuestion(message) && !partnership) return message;
   if ((partnership || CHART_FOLLOWUP.test(message)) && !hasAnsweredTopic(history)) return message;
   let topic = null, scoped = null;
   for (const item of history) {
     if(item.role!=='user'||typeof item.content!=='string')continue;
-    const question = separateLengthInstruction(item.content)?.message ?? item.content;
+    const question = chatTurnFormat(item.content, []).message;
     if (APPLICATION_CLARIFICATION.test(question)) scoped = question;
     else if (PARTNERSHIP_CHOICE.test(question) && topic && isPartnerPreferenceQuestion(topic) && !APPLICATION_CLARIFICATION.test(scoped)) scoped = question;
     else if (!dependentQuestion(question)) { topic = question; scoped = null; }

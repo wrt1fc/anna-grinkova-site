@@ -270,7 +270,7 @@ export function createChatRoutes({ store, chatWriter, chatLimiter, chatGate, his
       const generate = (extra = {}) => chatWriter.answer({ message:turn.message, history,
         forecast: tarot ? context : forecastForQuestion(context, topicMessage),
         visitorName: user.displayName || null, visitorGender: chart.visitorGender ?? null, chart: astro.chart, ...(tarot ? { mode: TAROT_MODE } : {}),
-        length:turn.length, ...(!tarot && CHAT_TONES.includes(body.tone) ? { tone: body.tone } : {}), materials, signal: abort.signal, onDelta, ...extra });
+        length:turn.length, tone:turn.tone ?? (!tarot && CHAT_TONES.includes(body.tone) ? body.tone : undefined), materials, signal: abort.signal, onDelta, ...extra });
       let reply = await generate();
       if (tarot && wrongCard(reply.answer, card)) {
         // The model wrote about another card: one more try, then a calculated reading of the card the person was shown.
