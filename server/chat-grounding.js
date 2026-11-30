@@ -4,8 +4,8 @@
 import { asksAboutChart, chartForPrompt, chartSectionsFor, natalChart, POINT_NAMES } from './astro-chart.js';
 import { ELEMENT_NAMES, SIGN_PREPOSITIONAL, asksAboutMoney, elementOf, formulasForPrompt, houseFormulas, houseMentions, houseQueries, houseRulers, houseRulersForPrompt, methodQueries, moneyForPrompt, moneyProfile } from './anna-method.js';
 import { groundingQuestion, isPartnerPreferenceQuestion, isRelationshipQuestion, personalSolarSignQuestion,applicationClarification } from './chat-topics.js';
-import { relationshipContext } from './relationship-context.js';
-import { isClearlyOffTopic } from './chat-intent.js';
+import { relationshipContext, relationshipStyleTopic } from './relationship-context.js';
+import { careerReadingKind, isClearlyOffTopic } from './chat-intent.js';
 import {isNatalSuggestion} from './chat-suggestions.js';
 import { isGeneralAstrologyQuestion } from './chat-grounding-scope.js';
 import {factAnswersEnabled,personalFactRequest} from './chat-fact-answers.js';
@@ -47,15 +47,17 @@ export function chartContext(profile, message, now = new Date(), { partner = nul
   const scope=applicationClarification(question);
   const compatibility = (!scope||scope==='отношениях')&&asksAboutCompatibility(question);
   const owner = chartSubject(subject);
-  const relationship = scope === 'отношениях' || !scope && isRelationshipQuestion(question);
+  const careerReading = careerReadingKind(question);
+  const styleTopic = !scope && relationshipStyleTopic(question.split('\nУточнение: ')[0]);
+  const relationship = scope === 'отношениях' || !scope && (Boolean(styleTopic) || isRelationshipQuestion(question));
   const selectedRelationship = owner.kind === 'selected' && relationship
     && /(?<!\p{L})(?:он|она|ему|ей|него|не[её])(?!\p{L})/iu.test(question);
-  if (!asksAboutChart(question) && !money && !compatibility && !selectedRelationship && !isNatalSuggestion(suggestionQuestion)&&!directFact&&!foreignChartReference(question)) return { chart: null, queries: [] };
+  if (!asksAboutChart(question) && !money && !compatibility && !selectedRelationship && !styleTopic && !careerReading && !isNatalSuggestion(suggestionQuestion)&&!directFact&&!foreignChartReference(question)) return { chart: null, queries: [] };
   if (!profile?.birthUtc) return { chart: { subject:owner,missing: 'Данные рождения не заполнены в личном кабинете, натальная карта не рассчитана.' }, queries: [] };
   const natal = chartOf(profile);
   const chart = chartForPrompt(natal, now, { include: chartSectionsFor(question) });
   chart.subject=owner;
-  if((factAnswersEnabled() || relationship) && profile.birthTime===null){
+  if((factAnswersEnabled() || relationship || careerReading) && profile.birthTime===null){
     // Any of these positions can later be used by a general-reading fallback.
     const keys=Object.keys(natal.planets);
     if(keys.length){

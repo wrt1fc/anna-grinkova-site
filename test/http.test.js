@@ -93,6 +93,51 @@ test('partner preference stays personal through «партнерство» and �
   }, { chatWriter });
 });
 
+test('chat distinguishes a career reading, suitable work and a new question about a person', async () => {
+  const generic = 'Сначала стоит разобраться, какие задачи тебе интересно делать даже в обычный рабочий день. Вспомни, что тебе нравится, и запиши свои мысли.';
+  const chatWriter = createLocalChat({
+    model: 'fixture',
+    fetchImpl: async () => Response.json({ response: generic, done: true, done_reason: 'stop' }),
+  });
+  await fixture(async ({ store, request }) => {
+    const cookie = await signIn(store, request);
+    const user = await store.findUserByEmail('chat@example.com');
+    await store.setPlan(user.id, 'individual');
+    const profile = await request('/api/profile', 'PUT', {
+      birthDate: '2002-10-09', birthTime: '04:02', birthCityId: 524901,
+    }, cookie);
+    assert.equal(profile.response.status, 200);
+    const history = [];
+    async function ask(message) {
+      const { response, data } = await request('/api/chat', 'POST', { message, history: history.slice(-6) }, cookie);
+      assert.equal(response.status, 200, message);
+      assert.equal(data.context.basis, 'natal', message);
+      assert.ok(!data.filtered, message);
+      history.push({ role: 'user', content: message },
+        { role: 'assistant', content: data.answer, signature: data.signature });
+      return data.answer;
+    }
+    const reading = await ask('Работа по моей карте');
+    assert.match(reading, /(?:MC|МС|середин\p{L}* неба|(?:10-й|десятый) дом)[^.!?]{0,65}Тельце/iu);
+    assert.doesNotMatch(reading, /какие задачи тебе интересно делать даже в обычный рабочий день/iu);
+    const fit = await ask('Какая работа мне подходит?');
+    assert.equal(fit.match(/^\d\. /gmu)?.length, 3);
+    assert.notEqual(fit, reading.replace(/^Привет!\s*/u, ''));
+    let previousPortrait = null;
+    for (const message of ['Кто мне подходит', 'Какой человек мне подходит']) {
+      const portrait = await ask(message);
+      assert.match(portrait, /(?:7-й|седьмой) дом[^.!?]{0,40}Рыбах|(?:Венер[ауы]|Лун[ауы])[^.!?]{0,40}Скорпионе|Марс[^.!?]{0,40}Деве|Нептун[^.!?]{0,60}(?:5-м|пятом) доме/iu);
+      assert.doesNotMatch(portrait, /обычный рабочий день|запиши свои мысли|карьер|выбери профессию/iu);
+      if (previousPortrait) {
+        const sentences = portrait.split(/[.!?]/u).map(s => s.trim());
+        assert.ok(sentences.some(s => s.length >= 45 && !previousPortrait.includes(s)),
+          'The rephrased request should add a new thought about the same partner');
+      }
+      previousPortrait = portrait;
+    }
+  }, { chatWriter });
+});
+
 test('chat grounds guest and account replies in the right daily context', async () => {
   const seen = [];
   await fixture(async ({ store, sent, request }) => {

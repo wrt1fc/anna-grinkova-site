@@ -90,6 +90,35 @@ test('the observed malformed opening is repaired before publication', async () =
   assert.match(result.answer,/Смотри,/);assert.doesNotMatch(result.answer,/Смотр,/);
 });
 
+test('needing closeness and showing care use distinct facts, with a grounded follow-up', async () => {
+  const chat = createLocalChat({ model: 'fixture', fetchImpl: async () => stream('Отношения для тебя — разговор.') });
+  const history = [];
+  for (const [index, message] of ['Что для меня важно в отношениях?', 'Как я выражаю заботу?', 'А по карте?'].entries()) {
+    const { chart } = chartContext(profile, message, new Date(), { history });
+    const result = await chat.answer({ message, history, chart, forecast });
+    const point = chart.relationship.needs.find(p => p.key === (index === 0 ? 'venus' : 'moon'));
+    assert.ok(result.answer.includes(`${point.name} в ${SIGN_PREPOSITIONAL[point.sign]}`));
+    if (index === 1) assert.match(result.answer, /способов показать заботу/iu);
+    if (index === 2) assert.ok(result.answer.includes(`в ${point.house}-м доме`));
+    assert.notEqual(result.answer, history.at(-1)?.content);
+    history.push({ role: 'user', content: message }, { role: 'assistant', content: result.answer });
+  }
+});
+
+test('care and emotional needs refer to the person in the question', async () => {
+  const chat = createLocalChat({ model: 'fixture', fetchImpl: async () => { throw Error('unexpected generation'); } });
+  const subject = { relation: 'child', label: 'Сын', gender: 'male' };
+  for (const message of ['Как она выражает заботу?', 'Что для неё важно в отношениях?', 'Как он выражает заботу?']) {
+    const { chart } = chartContext(profile, message, new Date(), { subject });
+    const result = await chat.answer({ message, history: [], chart, forecast: { ...forecast, subject } });
+    if (message.includes(' он ')) assert.match(result.answer, /Луна в/iu);
+    else {
+      assert.match(result.answer, /выбери|профиль/iu);
+      assert.doesNotMatch(result.answer, /Венера|Луна/iu);
+    }
+  }
+});
+
 test('repeated partner clarifications still receive a distinct answer if the model stays generic', async () => {
   const chat = createLocalChat({ model: 'fixture', fetchImpl: async () => stream('Лучше выбрать того, кто разделяет твои ценности.') });
   for (const followup of ['партнёрство', 'а по карте?']) {

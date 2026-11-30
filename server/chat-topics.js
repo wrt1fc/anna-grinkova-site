@@ -7,7 +7,12 @@ const BUSINESS_PARTNER = new RegExp([
   String.raw`(?:${PARTNER_NOUN}|партн[её]р\p{L}*)[^.!?\n]{0,50}\s+${NONROMANTIC_ROLE}`,
   String.raw`${NONROMANTIC_ROLE}[^.!?\n]{0,40}\s+(?:${PARTNER_NOUN}|партн[её]р\p{L}*)`,
 ].join('|'), 'iu');
-export const isRelationshipQuestion = message => !BUSINESS_PARTNER.test(message) && (PARTNER_WORD.test(message)
+// A bare «кто» asks about a person. A named role after it («для работы»,
+// «в команду») changes the question and must not start a romantic reading.
+const FITS_ME = String.raw`(?:(?:(?:лучше|больше)(?:\s+всего)?|вообще)\s+)?(?:подходит|подойд[её]т|может\s+подойти)`;
+const PERSON_FIT = new RegExp(String.raw`^\s*(?:(?:а|и|так|тогда|ну)\s+)?(?:кто|какой\s+(?:тип\s+людей|человек))\s+(?:(?:именно\s+)?мне\s+${FITS_ME}|${FITS_ME}\s+(?:именно\s+)?мне)(?:\s+(?:по\s+(?:(?:моей|натальной)\s+){0,2}карте|по\s+характеру|в\s+(?:любви|отношениях)|для\s+(?:серь[её]зных\s+)?отношений))?[?!.…]*\s*$`, 'iu');
+export const isStandalonePersonFit = message => PERSON_FIT.test(String(message).split('\nУточнение: ', 1)[0]);
+export const isRelationshipQuestion = message => !BUSINESS_PARTNER.test(message) && (isStandalonePersonFit(message) || PARTNER_WORD.test(message)
   || /отношени|любов|любви|влюб|партн[её]р|замуж|брак|мужчин|женщин|женить|женат|спутник[а-яё]* жизни|вторую половин|близост|довер|ревн|ссор|расстав|развод|одиноч|супруг|свидан|личн[а-яё]* жизн/iu.test(message));
 const WHICH_PARTNER = String.raw`(?:какой|какая|какого|какую|какие|каких)`;
 const FOR_WHOM = String.raw`(?:мне|ему|ей|нам|моей\s+\p{L}+|моему\s+\p{L}+)`;
@@ -22,7 +27,7 @@ const PARTNER_PREFERENCE = new RegExp([
 ].join('|'), 'iu');
 const PERSON_FOR_RELATIONSHIP = /(?:кого\s+(?:(?:мне|ему|ей)\s+)?(?:искать|выбрать)|кто\s+(?:мне|ему|ей)\s+(?:подходит|подойд[её]т)|како(?:й|го)\s+человек[а]?\s+(?:мне|ему|ей)\s+(?:нужен|подходит|выбрать|искать))\s+(?:для\s+(?:серь[её]зных\s+)?отношений|в\s+(?:любви|отношениях)|в\s+пару)/iu;
 export const isPartnerPreferenceQuestion = message => !BUSINESS_PARTNER.test(message)
-  && (PARTNER_PREFERENCE.test(message) || PERSON_FOR_RELATIONSHIP.test(message));
+  && (isStandalonePersonFit(message) || PARTNER_PREFERENCE.test(message) || PERSON_FOR_RELATIONSHIP.test(message));
 const PARTNERSHIP_CHOICE = /^\s*(?:(?:а|про|давай\s+про)\s+)?партн[её]рство[.!?…]*\s*$/iu;
 const CHART_FOLLOWUP = /^\s*(?:(?:а|и|ну)\s+)?(?:если\s+)?(?:по\s+(?:(?:моей|этой)\s+)?(?:натальной\s+)?карте|что\s+(?:говорит|показывает)\s+(?:моя\s+)?карта)[.!?…]*\s*$/iu;
 export const hasPersonalReference = (message) => /(?<!\p{L})(?:я|мне|меня|мной|мо[йяёеюи](?:[а-яё]*)?|мы|нам|нас|наш[а-яё]*|сво[йяюёеих][а-яё]*)(?!\p{L})/iu.test(message);
@@ -55,7 +60,8 @@ export function requestsDetailedAnswer(message,history=[]){
    : /^\s*(?:расскажи|объясни|разбери|опиши)\s+(?:чуть\s+)?подробн(?:ее|о)\s+\p{L}/iu.test(message);
 }
 export const isMeaningClarification=message=>isSimplificationRequest(message)||asksForMeaning(message);
-const dependentQuestion=message=>DEPENDENT_QUESTION.test(message)||isMeaningClarification(message)||isElaborationFollowUp(message)||CHART_FOLLOWUP.test(message);
+const UNSPECIFIED_FIT = /^\s*(?:(?:а|и|тогда)\s+)?что\s+мне\s+(?:подходит|подойд[её]т)[?!.…]*\s*$/iu;
+const dependentQuestion=message=>DEPENDENT_QUESTION.test(message)||isMeaningClarification(message)||isElaborationFollowUp(message)||CHART_FOLLOWUP.test(message)||UNSPECIFIED_FIT.test(message);
 export function repeatedSimplification(answer,message,history=[]){
  if(!isMeaningClarification(message)&&!isElaborationFollowUp(message))return false;
  const previous=[...history].reverse().find(row=>row.role==='assistant'&&typeof row.content==='string');
@@ -87,7 +93,14 @@ export function groundingQuestion(message, history = []) {
 
 // Only the most recent complete user topic can turn a terse reply into a partner reading.
 export function partnerReadingTurn(message, history = []) {
-  if (isPartnerPreferenceQuestion(message)) return 'portrait';
+  if (isPartnerPreferenceQuestion(message)) {
+    if (isStandalonePersonFit(message) && hasAnsweredTopic(history)) {
+      const i = history.findLastIndex(item => item.role === 'user');
+      const previous = groundingQuestion(history[i].content, history.slice(0,i));
+      if (isStandalonePersonFit(previous) && !applicationClarification(previous)) return 'partnership';
+    }
+    return 'portrait';
+  }
   const turn = PARTNERSHIP_CHOICE.test(message) ? 'partnership' : CHART_FOLLOWUP.test(message) ? 'chart' : null;
   if (!turn) return null;
   const grounded = groundingQuestion(message, history);

@@ -18,9 +18,13 @@ export function chartRecords(chart,question){
    ||/полн\p{L}*\s+разбор|всю\s+карт|всей\s+карт|подробн|градус|долгот|орбис|стратеги|стихи|формул|ретроград|управител|(?:все|какие)\s+планет|все\s+аспект/iu.test(question))return chart;
  const houses=new Set(houseMentions(question));
  if(intent==='income')houses.add(2);
- if(['growth','workfit','promotion'].includes(intent)){houses.add(10);houses.add(6);}
+ if(['growth','workfit','careerChart','promotion'].includes(intent)){houses.add(10);houses.add(6);}
  const named=new Set(namedChartPoints(question));
  const selected=new Set(named.size?named:['sun','moon','asc']);
+ if (['careerChart','workfit','growth'].includes(intent)) {
+   selected.add('mars');
+   if (!facts.angles?.mc) selected.add('mercury');
+ }
  const rulers=(facts.houseRulers??[]).filter(row=>houses.has(row.house));
  for(const row of rulers)for(const r of row.rulers)selected.add(r.planet);
  if(houses.has(10))selected.add('mc');
@@ -66,6 +70,9 @@ export function recordAnswerProblem(answer,chart,question){
 
 export function anchorRecordReply(text,chart,question){
  if(!text||!personalChartQuestion(question))return text;
+ // A career interpretation must explain its own point; an unrelated first
+ // record prepended to a list of exercises does not ground that list.
+ if(chatIntent(question)==='careerChart')return text;
  const records=chartRecords(chart,question);
  if(!Array.isArray(records?.positions)||!records.positions.length||mentionsRecord(text,records))return text;
  const p=records.positions[0];

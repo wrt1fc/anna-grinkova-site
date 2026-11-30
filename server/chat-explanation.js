@@ -1,6 +1,7 @@
 import style from '../config/chat-explanation.json' with {type:'json'};
 import {POINT_NAMES} from './astro-chart.js';
-import {chatIntent, incomeRulerExplanation, intentGuidance, requestedStepCount} from './chat-intent.js';
+import {careerReadingKind,chatIntent, incomeRulerExplanation, intentGuidance, requestedStepCount} from './chat-intent.js';
+import {careerReading} from './career-reading.js';
 import {asksAboutMoney,houseMentions,SIGN_PREPOSITIONAL} from './anna-method.js';
 import {assertedNatalText,namedChartPoints} from './chart-answer-check.js';
 
@@ -136,6 +137,12 @@ const DETAILED_PRACTICAL = {
 
 export function practicalIntentAnswer(chart, message, length) {
   const intent = chatIntent(message);
+  const career = careerReadingKind(message);
+  if (career) {
+    const reading = careerReading(chart, message, length, career);
+    if (reading) return reading;
+    if (career === 'careerChart') return 'Чтобы посмотреть работу по натальной карте, добавь дату и город рождения в профиле. Если известно время, укажи и его — тогда можно будет посмотреть профессиональное направление подробнее.';
+  }
   const actions = {
     growth:['Выбери навык, который поможет справляться с более сложными задачами.', 'Попробуй применить его на небольшой рабочей задаче.', 'Попроси коллегу посмотреть, что получилось, и подсказать, что улучшить.', 'Запиши, что получилось и что пока вызывает трудности.', 'Через неделю проверь результат и скорректируй план.'],
     promotion:['Собери примеры задач, в которых твой вклад дал понятный результат.', 'Обсуди с руководителем критерии следующей должности и ожидания от неё.', 'Договорись об одной новой зоне ответственности и сроке обсуждения результата.', 'Запиши договорённости, чтобы свериться с ними позже.', 'Сравни полученный результат с согласованными критериями.'],
@@ -198,6 +205,8 @@ export function intentAnswerProblem(answer, message, {checkCount=true}={}) {
   if (intent==='growth'
       && /(?:нужн\p{L}*|нужна|нужны|необходим\p{L}*)[^.!?]{0,35}(?:карт|данные\s+рождения)/iu.test(answer)
       && !/выбери|проверь|попроси|запиши|потренируй|возьми|попробуй/iu.test(answer)) return true;
+  if (intent === 'growth' && /какие\s+задачи\s+(?:тебе\s+)?интересно\s+делать|выбрать\s+профессию/iu.test(answer)
+      && !/обратн\p{L}*\s+связ|навык|более сложн|зон\p{L}*\s+ответственности/iu.test(answer)) return true;
   if (checkCount && count && ['workfit','income','growth','promotion','budget','moneyStyle','moneyConfidence','support','rest'].includes(intent) && (answer.replace(/^Привет!\s*/u,'').match(/(?:^|\n)\s*\d+[.)]\s+/gu) ?? []).length !== count) return true;
   if(intent==='budget'&&!/работ|заработ|источник\p{L}*\s+доход/iu.test(message)){
     const text=answer.replace(/«[^»]*»|“[^”]*”|"[^"\n]*"/gu,' ');

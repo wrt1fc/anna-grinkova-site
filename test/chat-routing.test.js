@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chartContext } from '../server/chat-grounding.js';
+import { chatIntent } from '../server/chat-intent.js';
 import { groundingQuestion, partnerReadingTurn } from '../server/chat-topics.js';
+import { historyForQuestion } from '../server/local-chat.js';
 
 const positive = [
   'Что означает мой Сатурн?', 'Расскажи о моей Венере', 'Как проявляется моя Луна?', 'В чём мои сильные стороны?',
@@ -58,5 +60,36 @@ test('partner portraits handle ordinary word order, while hiring and business re
   ]) {
     assert.equal(partnerReadingTurn(question), null, question);
     assert.equal(chartContext(profile, question).chart?.relationship, undefined, question);
+  }
+});
+
+test('asking who suits me after a career discussion opens a personal relationship reading', () => {
+  const profile = { birthUtc:'2002-10-09T00:02:00Z', birthTime:'04:02', birthLatitude:55.75, birthLongitude:37.62 };
+  const history = [{role:'user',content:'Какая работа мне подходит?'},{role:'assistant',content:'Посмотри, какие задачи тебе интересны в обычный рабочий день.'}];
+  for (const question of ['Кто мне подходит', 'А кто мне подойдёт?', 'Какой человек мне подходит?', 'Какой человек подойдёт мне по натальной карте?']) {
+    assert.equal(groundingQuestion(question, history), question);
+    assert.equal(partnerReadingTurn(question, history), 'portrait', question);
+    assert.deepEqual(historyForQuestion(history, question), []);
+    const chain = [...history, {role:'user',content:question}, {role:'assistant',content:'Ответ об отношениях.'}];
+    assert.equal(partnerReadingTurn('а по карте?', chain), 'chart', question);
+    assert.deepEqual(historyForQuestion(chain, 'а по карте?'), chain.slice(2));
+    for (const [message, turns] of [[question,history], ['а по карте?',chain]]) {
+      const {chart} = chartContext(profile, message, new Date(), {history:turns});
+      assert.equal(chart?.relationship?.seventhHouse.sign, 'Рыбы', message);
+      assert.equal(chart.relationship.requireOverview, true, message);
+      assert.equal(chart.money, undefined, message);
+    }
+  }
+  for (const question of ['Что мне подойдёт?', 'Кем мне работать?', 'Кто мне подходит для работы?', 'Какой человек мне подходит в команду?', 'Какой человек мне подходит на роль дизайнера?']) {
+    assert.equal(partnerReadingTurn(question, history), null, question);
+    assert.equal(chartContext(profile, question, new Date(), {history}).chart?.relationship, undefined, question);
+  }
+  assert.equal(chatIntent(groundingQuestion('А что мне подойдёт?', history)), 'workfit');
+  assert.equal(chatIntent(groundingQuestion('Кто мне подходит для работы?', history)), 'workfit');
+  const answered = [...history, {role:'user',content:'Кто мне подходит?'},{role:'assistant',content:'Ответ про партнёра.'}];
+  assert.equal(partnerReadingTurn('Какой человек мне подходит?', answered), 'partnership');
+  assert.deepEqual(historyForQuestion(answered,'Какой человек мне подходит?'), answered.slice(2));
+  for (const question of ['Кто из этих двух кандидатов мне подойдёт?', 'Кто мне подходит для работы?', 'Как мне сравнить эти профессии?']) {
+    assert.deepEqual(historyForQuestion(history, question), history, question);
   }
 });

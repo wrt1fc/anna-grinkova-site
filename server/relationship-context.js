@@ -69,6 +69,64 @@ function stableNeeds(chart) {
 }
 const placement = p => `${p.name} в ${SIGN_PREPOSITIONAL[p.sign]}`;
 
+// Wanting to receive support and showing care are different conversational questions.
+export function relationshipStyleTopic(message) {
+  if (/^\s*(?:а\s+)?как\s+(?:я|он|она)\s+(?:обычно\s+)?(?:выражаю|проявляю|показываю|выражает|проявляет|показывает)\s+(?:свою\s+)?(?:симпатию\s+и\s+)?заботу[?!.…]*\s*$/iu.test(message)) return 'care';
+  if (/^\s*(?:а\s+)?что\s+(?:для\s+(?:меня|него|не[её])|мне|ему|ей)\s+(?:особенно\s+)?важно\s+в\s+отношениях[?!.…]*\s*$/iu.test(message)) return 'needs';
+  return null;
+}
+
+const CARE_EXAMPLES = {
+  Овен: 'предложить конкретную помощь, например встретить после тяжёлой смены',
+  Телец: 'взять на себя что-то привычное, например привезти ужин, когда у близкого совсем нет сил',
+  Близнецы: 'спросить, как всё прошло, и запомнить ту мелочь, к которой захочется вернуться в следующем разговоре',
+  Рак: 'заметить усталость и устроить дома тихий вечер, когда человеку хочется выдохнуть',
+  Лев: 'порадоваться чужому успеху вслух и сказать, что именно в поступке близкого вызвало восхищение',
+  Дева: 'заметить, какая мелкая задача отнимает у близкого силы, и предложить с ней помочь',
+  Весы: 'дать человеку договорить и вместе найти решение, с которым обоим будет спокойно',
+  Скорпион: 'написать близкому на следующий день после трудного разговора и спросить, как всё прошло, когда остальные уже переключились на свои дела',
+  Стрелец: 'поддержать новую затею и предложить вместе попробовать первый шаг',
+  Козерог: 'выполнить обещанное в трудный день, даже если для этого придётся перестроить свои планы',
+  Водолей: 'дать близкому пространство и показать, что за поддержкой всегда можно обратиться',
+  Рыбы: 'заметить перемену в настроении и просто побыть рядом, пока человек подбирает слова',
+};
+
+export function relationshipStyleAnswer(chart, topic, message, length, explainChart = false) {
+  const selected = chart?.subject?.kind === 'selected';
+  const ownQuestion = /(?<!\p{L})(?:я|мне|меня)(?!\p{L})/iu.test(message);
+  if (chart?.subject?.kind === 'unknown' || (selected && ownQuestion) || (!selected && !ownQuestion)) {
+    return ownQuestion ? 'Для вопроса о себе выбери «Моя карта».' : 'Для ответа о другом человеке выбери его карту в разделе «Близкие люди».';
+  }
+  if (selected && readingOwnerClarification(message, chart.subject, 'relationships')) {
+    return 'Для ответа о другом человеке выбери его карту в разделе «Близкие люди».';
+  }
+  if (!chart?.relationship) return 'Для разбора отношений по карте добавь дату и город рождения в профиле.';
+  const needs = stableNeeds(chart);
+  const preferred = topic === 'care' ? 'moon' : 'venus';
+  const point = needs.find(p => p.key === preferred) ?? needs.find(p => ['moon', 'venus'].includes(p.key));
+  if (!point) return 'В эти сутки меняются положения, по которым можно разобрать этот вопрос. Уточни время рождения в профиле.';
+  const sign = point.sign;
+  if (explainChart && point.house && length !== 'detailed') {
+    return `${placement(point)} в ${point.house}-м доме. По знаку здесь читаются ${QUALITIES[sign]}. Дом добавляет бытовую деталь: для двоих может быть важно ${PAIR_ACTIVITIES[point.house]}.`;
+  }
+  if (explainChart && !point.house && length === 'short') return `В карте ${placement(point)}. Даже без точного времени рождения знак известен. Его тема в отношениях — ${QUALITIES[sign]}.`;
+  const perspective = selected ? 'Человеку из выбранного профиля' : 'Тебе';
+  const opening = topic === 'care' ? `Один из способов показать заботу — ${CARE_EXAMPLES[sign]}.`
+    : `${perspective} может быть особенно хорошо рядом с тем, кто ${PARTNER_BEHAVIOUR[sign]}.`;
+  const meaning = point.key === 'moon' ? 'ощущение близости и привычный способ поддержать другого' : 'то, как человек выражает симпатию';
+  let text = topic === 'care'
+    ? `${opening} В карте ${placement(point)}. По этому положению в отношениях читают ${meaning}.`
+    : `${opening} В карте ${placement(point)}. В этой трактовке важны ${QUALITIES[sign]}.`;
+  if (length === 'detailed' || explainChart) {
+    const other = needs.find(p => p.key !== point.key && ['venus', 'moon'].includes(p.key));
+    if (other) text += `\n\nЕсть и другая сторона — ${placement(other)}. Например, человек рядом ${PARTNER_BEHAVIOUR[other.sign]}, и на такой отклик легче ответить взаимностью.`;
+    text += topic === 'care'
+      ? '\n\nВспомни недавний разговор с близким человеком. Что именно помогло ему в тот день? Иногда это совсем маленький жест, к которому хочется вернуться.'
+      : '\n\nМожно вспомнить момент, когда рядом с человеком было легко оставаться собой. Как он отреагировал на просьбу или несогласие? В таких деталях проще заметить, какие качества действительно ценны в паре.';
+  }
+  return text;
+}
+
 const PARTNER_TARGETS = [
   ['sibling','female','сестре','сестры'], ['sibling','male','брату','брата'],
   ['parent','female','маме|матери','мамы|матери'], ['parent','male','папе|отцу','папы|отца'],
@@ -78,16 +136,27 @@ const PARTNER_TARGETS = [
 ].map(([relation,gender,dative,genitive]) => ({relation,gender,pattern:new RegExp(
   `(?<!\\p{L})(?:(?:(?:моей|моему|нашей|нашему)\\s+)?(?:${dative})|для\\s+(?:(?:моей|моего|нашей|нашего)\\s+)?(?:${genitive}))(?!\\p{L})`, 'iu')}));
 
-export function partnerOwnerClarification(question, owner) {
+export function readingOwnerClarification(question, owner, topic) {
   const askedAbout = question.replace(/(?:подскажи|скажи|расскажи|объясни|покажи)\s+мне(?!\p{L})/giu,'');
-  const self = /(?<!\p{L})(?:мне|меня|мо[йя]\s+(?:идеальн\p{L}*|партн[её]р\p{L}*|спутни\p{L}*)|по\s+моей\s+(?:натальной\s+)?карте)(?!\p{L})/iu.test(askedAbout);
+  const self = /(?<!\p{L})(?:мне|меня|я\s+(?:обычно\s+)?(?:выражаю|проявляю|показываю)|мо[йя]\s+(?:идеальн\p{L}*|партн[её]р\p{L}*|спутни\p{L}*)|по\s+моей\s+(?:натальной\s+)?карте)(?!\p{L})/iu.test(askedAbout);
   const target = PARTNER_TARGETS.find(item => item.pattern.test(question));
-  const pronoun = /(?<!\p{L})(ему|ей)(?!\p{L})/iu.exec(question)?.[1]?.toLowerCase();
+  // «Её карта» identifies whose chart this is; «посмотреть её подробнее»
+  // may simply refer to an earlier idea and must not select a different person.
+  const pronoun = [
+    /(?:по|в)\s+(его|е[её])\s+(?:натальной\s+)?карте(?!\p{L})/iu,
+    /(?:для|у)\s+(него|не[её])\s+(?:(?:особенно|в\s+отношениях)\s+)?(?:важно|подходит|работа|профессия|карьера)/iu,
+    /(?<!\p{L})(он|она)\s+(?:обычно\s+)?(?:выражает|проявляет|показывает|работает|строит\s+карьеру)/iu,
+    /(?<!\p{L})(ему|ей)\s+(?:нужен|нужна|подойд[её]т|подходит|работать|важно|расти|стоит\s+работать)/iu,
+    /(?:нужен|нужна|подойд[её]т|подходит)\s+(ему|ей)(?!\p{L})/iu,
+  ].map(pattern=>pattern.exec(askedAbout)?.[1]).find(Boolean)?.toLowerCase();
+  const targetGender = pronoun && (/^(?:ей|она|е[её]|не[её])$/u.test(pronoun) ? 'female' : 'male');
   if (owner.kind === 'unknown' || owner.kind === 'selected' && self) {
+    if (topic === 'career') return 'Сейчас открыт другой профиль. Чтобы разобрать свою работу по карте, выбери свой профиль. Для разбора выбранного человека уточни, что вопрос о нём.';
     return 'Сейчас открыт другой профиль. Чтобы разобрать, какой партнёр подходит именно тебе, выбери свою карту. Для разбора выбранного профиля уточни, что вопрос о нём.';
   }
   if (target && (owner.relation !== target.relation || owner.gender !== target.gender)
-      || pronoun && !self && (owner.kind !== 'selected' || owner.gender && owner.gender !== (pronoun === 'ей' ? 'female' : 'male'))) {
+      || targetGender && (owner.kind !== 'selected' || owner.gender && owner.gender !== targetGender)) {
+    if (topic === 'career') return 'Для этого вопроса нужна карта человека, о работе которого ты спрашиваешь. Выбери его профиль в разделе «Близкие люди».';
     return 'Для этого вопроса нужна карта того человека, о котором ты спрашиваешь. Выбери его профиль в разделе «Близкие люди», и тогда можно будет разобрать, что для него важно в партнёре.';
   }
   return null;

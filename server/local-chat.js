@@ -13,8 +13,9 @@ import { conversationalOpening, hasFormalAddress, hasInstructionEcho } from './c
 import {urgentHealthReply} from './urgent-health.js';
 import {financialDecisionReply} from './financial-safety.js';
 import { SAFE_FALLBACK_ANSWER } from './chat-safety.js';
-import { isRelationshipQuestion, partnerReadingTurn } from './chat-topics.js';
-import { groundedRelationshipAnswer, partnerOwnerClarification, relationshipAnswerProblems } from './relationship-context.js';
+import { isRelationshipQuestion, isStandalonePersonFit, partnerReadingTurn } from './chat-topics.js';
+import { groundedRelationshipAnswer, readingOwnerClarification, relationshipAnswerProblems, relationshipStyleTopic, relationshipStyleAnswer } from './relationship-context.js';
+import {careerReadingProblem} from './career-reading.js';
 import { groundedNatalAnswer, wrongCalculatedClaim, personalSolarSignAnswer, plainNatalAnswer, uncertainNatalAnswer, calculatedPointMeaning } from './chart-answer-check.js';
 import { groundingQuestion, applicationClarification } from './chat-topics.js';
 import { isGeneralAstrologyQuestion } from './chat-grounding-scope.js';
@@ -23,7 +24,7 @@ import {explanationGuidance, incompleteMoneyExplanation, calculatedMoneyExplanat
 import {focusedChart} from './chat-chart-focus.js';
 import {chartRecords,recordAnswerProblem,anchorRecordReply} from './chart-records.js';
 import {personalSolarSignQuestion,isMeaningClarification,isSimplificationRequest,repeatedSimplification,wantsNoAstroTerms,asksForMeaning,isNatalOverview,asksForStrengths,isElaborationFollowUp,hasAnsweredTopic,requestsDetailedAnswer} from './chat-topics.js';
-import {isClearlyOffTopic, incomeRulerExplanation, chatIntent} from './chat-intent.js';
+import {isClearlyOffTopic, incomeRulerExplanation, chatIntent, careerReadingKind, standardCareerQuestion, requestedStepCount} from './chat-intent.js';
 import {factAnswersEnabled,calculatedFactAnswer,physicalInferenceQuestion,physicalInferenceAnswer} from './chat-fact-answers.js';
 import {basicFactExplanation} from './basic-fact-explanation.js';
 import {houseMentions} from './anna-method.js';
@@ -160,15 +161,21 @@ export function firstPassSystem({message, chart = null, mode = null, history = [
     + (history.length ? '\nПродолжай разговор без нового приветствия.' : '\nЭто первый ответ в разговоре. Начни с «Привет!», затем сразу ответь на вопрос.') + explanation + publication;
 }
 
-// A complete new question about relationships should not inherit the preceding day-card exercise.
-// Explicit follow-ups ("Что это значит для отношений?") still need that history.
+// Keep relationship exchanges together without prompting the model to continue
+// a previous career exercise when the visitor switches from «что» to «кто».
 export function historyForQuestion(history, message) {
-  if (!isRelationshipQuestion(message) || asksAboutDay(message)
-    || /(?<!\p{L})(это|этой|этого|этот|тогда)(?!\p{L})/iu.test(message)) return history;
-  let dayTurn = false;
-  return history.filter(item => {
-    if (item.role === 'user') dayTurn = asksAboutDay(item.content);
-    return !dayTurn;
+  const topic = groundingQuestion(message, history);
+  const newPersonTopic = isStandalonePersonFit(topic) && !applicationClarification(topic);
+  if (!newPersonTopic && (!isRelationshipQuestion(message) || asksAboutDay(message)
+    || /(?<!\p{L})(это|этой|этого|этот|тогда)(?!\p{L})/iu.test(message))) return history;
+  let omitExchange = newPersonTopic;
+  return history.filter((item, i) => {
+    if (item.role === 'user') {
+      const earlierTopic = newPersonTopic ? groundingQuestion(item.content, history.slice(0,i)) : item.content;
+      omitExchange = asksAboutDay(earlierTopic) || newPersonTopic && !isRelationshipQuestion(earlierTopic)
+        && ['workfit','promotion','growth'].includes(chatIntent(earlierTopic));
+    }
+    return !omitExchange;
   });
 }
 
@@ -236,6 +243,7 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
       if (!size) throw new Error('Unknown answer length');
       const question = groundingQuestion(message, history);
       const explainMeaning = mode !== TAROT_MODE && asksForMeaning(message);
+      const career = mode !== TAROT_MODE ? careerReadingKind(question) : null;
       const partnerTopic = mode !== TAROT_MODE && !chart?.partner && !chart?.partnerMissing ? partnerReadingTurn(message,history) : null;
       const partnerTurn = wantsNoAstroTerms(message) || explainMeaning ? null : partnerTopic;
       const relationshipProblem = text => relationshipAnswerProblems(text,chart,length,{
@@ -245,12 +253,13 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
       const contractProblems=text=>{
         if(mode===TAROT_MODE)return [];
         const issues=answerContractProblems(text,{message,visitorGender,forecast,history});
+        if(careerReadingProblem(text,chart,question,career)) issues.push('Свяжи конкретную карьерную задачу с рассчитанным положением MC или, если время неизвестно, с достоверным знаком личной планеты.');
         if(expand&&chart?.subject?.kind==='selected'&&/в\s+твоей\s+(?:натальной\s+)?карте|одна\s+из\s+твоих\s+сильных\s+сторон/iu.test(text)){
           issues.push('Расчёт относится к выбранному человеку. Объясни его в третьем лице.');
         }
         return issues;
       };
-      const recordProblem = text => !explainMeaning && process.env.ANNA_CHART_FOCUS==='30' && mode!==TAROT_MODE && recordAnswerProblem(text,chart,question);
+      const recordProblem = text => !explainMeaning && !(career && isSimplificationRequest(message)) && process.env.ANNA_CHART_FOCUS==='30' && mode!==TAROT_MODE && recordAnswerProblem(text,chart,question);
       const publishContext=(text,reason)=>{
         const answer=conversationalOpening(text,history);
         if(answer.length>size.maxChars)throw new Error('Context clarification exceeds answer size');
@@ -306,9 +315,16 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
       if(mode!==TAROT_MODE){
         const fixed=foreignChartClarification(question,forecast,chart)??knownServiceReply(question)??unsupportedStrategyReply(question,chart,materials,history)??relationshipTimingReply(question)??uncertainNatalAnswer(chart,question);
         if(fixed)return publishContext(fixed,'context-contract');
+        const explainStyleChart = question !== message && /^\s*(?:а\s+)?по\s+(?:моей\s+)?(?:натальной\s+)?карте[?!.…]*\s*$/iu.test(message);
+        const styleQuestion = (explainStyleChart || expand) && !applicationClarification(question) ? question.split('\nУточнение: ')[0] : message;
+        const relationshipStyle = relationshipStyleTopic(styleQuestion);
+        if (relationshipStyle && !chart?.partner) {
+          const text = relationshipStyleAnswer(chart, relationshipStyle, styleQuestion, length, explainStyleChart);
+          return publishContext(text, 'relationship-' + relationshipStyle);
+        }
         if (partnerTopic || chart?.relationship?.requireOverview && !chart.partner && !chart.partnerMissing) {
           const owner = chartSubject(chart?.subject ?? forecast?.subject);
-          const ownerReply = partnerOwnerClarification(question, owner);
+          const ownerReply = readingOwnerClarification(question, owner, 'partner');
           if (ownerReply) return publishContext(ownerReply, 'partner-chart-owner');
           if (!chart || chart.missing) return publishContext('Чтобы посмотреть, какой партнёр может подойти по карте, добавь дату и город рождения в профиле. Если знаешь время рождения, укажи и его — тогда можно будет разобрать ещё и дом партнёрства.', 'partner-birth-data');
           if (chart.relationship && !chart.relationship.seventhHouse && chart.relationship.needs.every(p => chart.uncertainPositions?.includes(p.key))) {
@@ -317,6 +333,17 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
         }
         if(explainMeaning&&!history.some(turn=>turn.role==='assistant'))return publishContext('Какую мысль нужно пояснить? Пришли фразу, и я объясню её простыми словами.','meaning-needs-context');
         if(isElaborationFollowUp(message)&&!hasAnsweredTopic(history))return publishContext('О чём рассказать подробнее? Напиши тему или пришли фразу, которую хочется разобрать.','detail-needs-context');
+        if(career) {
+          const ownerReply = readingOwnerClarification(question, chartSubject(chart?.subject ?? forecast?.subject), 'career');
+          if (ownerReply) return publishContext(ownerReply,'career-chart-owner');
+          if (career === 'careerChart' && !chart?.calculated) return publishContext(practicalIntentAnswer(chart,question,length),'career-birth-data');
+          const plainCareer = wantsNoAstroTerms(message) || isSimplificationRequest(message);
+          const standardTurn = question === message || expand || requestedStepCount(message) || /^\s*(?:а\s+)?по\s+(?:моей\s+)?карте[?.!…]*\s*$/iu.test(message);
+          if (chart?.calculated && (plainCareer || standardTurn && standardCareerQuestion(question))
+              && (career !== 'growth' || chart.calculated.angles?.mc || chart.calculated.positions?.mercury)) {
+            return publishContext(practicalIntentAnswer(chart,question,length),plainCareer ? 'plain-career' : 'calculated-career');
+          }
+        }
         if(!forecast?.subject&&!chart?.partner&&!chart?.partnerMissing&&chart?.subject?.kind!=='selected'){
           const standardQuestion=question===message ? message
             : expand&&isElaborationFollowUp(message)&&!applicationClarification(question) ? question.split('\nУточнение: ')[0] : '';

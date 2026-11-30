@@ -35,6 +35,38 @@ test('suggested questions get a direct strength, a work plan and distinct money 
  }
 });
 
+test('career reading and suggested work use different birth charts for the actual job examples', async () => {
+ const profiles = [
+  { ...profile, birthUtc: '2002-10-09T00:02:00Z', birthTime: '04:02' },
+  { ...profile, birthUtc: '1990-05-15T19:30:00Z', birthTime: '23:30' },
+ ];
+ const generic = 'Сначала стоит разобраться, какие задачи тебе интересно делать в обычный рабочий день. Запиши, что нравится, и попробуй одну задачу на практике.';
+ const chat = createLocalChat({ model: 'fixture', fetchImpl: async () => stream(generic) });
+ async function answer(birth, message) {
+  const { chart } = chartContext(birth, message);
+  return (await chat.answer({ message, chart, history: [], forecast: null })).answer;
+ }
+ for (const message of ['Работа по моей карте', 'Какая работа мне подходит?']) {
+  const [first, second] = await Promise.all(profiles.map(birth => answer(birth, message)));
+  // Changing only the name of the sign leaves the same advice for both people.
+  const omitSigns = text => text.replace(/Тельце|Деве|Весах|Рыбах|Скорпионе|Овне|Козероге/giu, '—');
+  assert.notEqual(omitSigns(first), omitSigns(second), message);
+  if (message === 'Работа по моей карте') {
+   assert.match(first, /Тельце/u);
+   assert.match(second, /Весах/u);
+  } else {
+   assert.notDeepEqual(first.match(/^\d\. .+$/gmu), second.match(/^\d\. .+$/gmu));
+  }
+ }
+ const unknownTime = await answer({ ...profiles[1], birthTime: null }, 'Работа по моей карте');
+ assert.match(unknownTime, /(?:Меркури\p{L}*|Солнц\p{L}*)[^.!?]{0,45}Тельце|Марс[^.!?]{0,45}Рыбах/iu);
+ assert.doesNotMatch(unknownTime, /(?:MC|МС|середин\p{L}* неба|\d+(?:-й|-го)? дом\p{L}*)\s+(?:стоит\s+)?в\s+\p{L}/iu);
+
+ const growth = await answer(profiles[0], 'Что поможет мне расти в профессии?');
+ assert.match(growth, /навык|обратн\p{L}* связ|улучш|более сложн/iu);
+ assert.doesNotMatch(growth, /какие задачи тебе интересно делать|список профессий/iu);
+});
+
 test('requesting more detail expands the previous topic even with short selected and rejects a repeated reply',async()=>{
  const previous='Возможно, одна из твоих сильных сторон — доводить дело до результата. Вспомни, когда это помогло закончить непростую задачу.';
  const history=[{role:'user',content:'Какие у меня сильные стороны?'},{role:'assistant',content:previous}];
