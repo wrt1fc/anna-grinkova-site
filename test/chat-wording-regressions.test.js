@@ -5,10 +5,35 @@ import {chartContext} from '../server/chat-grounding.js';
 import {chatPrompt,createLocalChat} from '../server/local-chat.js';
 import {astroFactProblems} from '../server/astro-fact-guard.js';
 import {answerContractProblems} from '../server/chat-answer-contract.js';
+import {strengthFollowUpAnswer} from '../server/chart-answer-check.js';
 
 const profile={birthUtc:'1997-10-08T21:30:00Z',birthLatitude:48.48,birthLongitude:135.08};
 const history=[{role:'user',content:'Что самое важное в моей натальной карте?'},{role:'assistant',content:'Солнце в Весах, Луна в Козероге.'}];
 const stream=response=>({ok:true,body:new ReadableStream({start(c){c.enqueue(new TextEncoder().encode(JSON.stringify({response,done:true,done_reason:'stop'})+'\n'));c.close();}})});
+
+test('a request for a strengths example gets an everyday scene tied to a known placement', () => {
+  const {chart} = chartContext({
+    birthUtc:'2002-10-09T00:02:00Z', birthTime:'04:02', birthLatitude:55.75, birthLongitude:37.62,
+  }, 'Какие у меня сильные стороны?');
+  const strengthExampleAnswer = profileChart => strengthFollowUpAnswer(profileChart, true);
+  const plain = strengthFollowUpAnswer(chart, false);
+  assert.match(plain, /сопоставлять разные позиции/u);
+  const scene = strengthExampleAnswer(chart);
+  assert.ok(plain.length < scene.length);
+  assert.match(scene, /сопоставлять разные позиции/u);
+  assert.match(scene, /поужинать вместе перед концертом/u);
+  assert.doesNotMatch(scene, /Солнц|Меркур|Весах|вспомни/iu);
+  assert.ok(scene.length < 390);
+  const selected = {calculated:chart.calculated, subject:{kind:'selected',relation:'sibling',gender:'female'}};
+  assert.equal(strengthExampleAnswer(selected), scene);
+  assert.doesNotMatch(scene, /(?<!\p{L})(?:ты|тебе|твой|твоя)(?!\p{L})/iu);
+  const uncertain = {...selected, solarSignUncertain:true};
+  assert.match(strengthExampleAnswer(uncertain), /замечать детали/u);
+  assert.equal(strengthExampleAnswer({...uncertain,uncertainPositions:['mercury']}), null);
+  assert.equal(strengthExampleAnswer({...selected,subject:{kind:'unknown'}}), null);
+  assert.equal(strengthExampleAnswer({...selected,partner:{}}), null);
+  assert.equal(strengthExampleAnswer(null), null);
+});
 
 test('simplification with a list of exclusions keeps the calculated chart',()=>{
  for(const message of ['А если совсем простыми словами, без планет и домов?','Объясни проще, без планет, знаков и домов.','Можно по-простому, без терминов?']){

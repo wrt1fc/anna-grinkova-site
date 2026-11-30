@@ -119,6 +119,34 @@ test('care and emotional needs refer to the person in the question', async () =>
   }
 });
 
+test('relationship chat can go from a brief explanation to a longer answer about the same person', async () => {
+  const chat = createLocalChat({ model: 'fixture', fetchImpl: async () => {throw Error('unexpected model call');} });
+  for (const topic of ['Кто мне подходит?', 'Как я выражаю заботу?']) {
+    const history = [];
+    for (const message of [topic, 'Объясни проще', 'Объясни на примере', 'А можешь чуть подробнее?']) {
+      const { chart } = chartContext(profile, message, new Date(), { history });
+      const result = await chat.answer({ message, history, chart, forecast, length: 'short' });
+      if (message === topic) assert.match(result.answer, /дом|Луна|Венера/iu);
+      if (message === 'Объясни проще') {
+        assert.doesNotMatch(result.answer, /дом в|Луна|Венера|управитель|асцендент/iu);
+        assert.ok(result.answer.length < 400);
+      }
+      if (message === 'Объясни на примере') {
+        assert.match(result.answer, /представь/iu);
+        assert.notEqual(result.answer, history.at(-1).content);
+        assert.doesNotMatch(result.answer, /Луна|Венера|седьмой дом/iu);
+      }
+      if (message.includes('подробнее')) {
+        assert.equal(result.length, 'detailed');
+        assert.ok(result.answer.length >= 400 && result.answer.length <= 1800);
+        assert.match(result.answer, /дом|Луна|Венера/iu);
+        assert.ok(!result.answer.includes(history.at(-1).content));
+      }
+      history.push({ role: 'user', content: message }, { role: 'assistant', content: result.answer });
+    }
+  }
+});
+
 test('repeated partner clarifications still receive a distinct answer if the model stays generic', async () => {
   const chat = createLocalChat({ model: 'fixture', fetchImpl: async () => stream('Лучше выбрать того, кто разделяет твои ценности.') });
   for (const followup of ['партнёрство', 'а по карте?']) {

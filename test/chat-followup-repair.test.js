@@ -106,6 +106,53 @@ test('the standard work follow-up develops the practical advice and uses a calcu
  assert.doesNotMatch(result.answer,/управител/u);
 });
 
+test('career choices and growth have different everyday explanations, examples and detailed scenes', async () => {
+ const birth = {...profile,birthUtc:'2002-10-09T00:02:00Z',birthTime:'04:02'};
+ const chat = createLocalChat({model:'fixture',fetchImpl:async()=>stream('Это тема для раздумий.')});
+ const explanations = [];
+ for (const question of ['Какая работа мне подходит?', 'Что поможет мне расти в профессии?']) {
+  const history = [];
+  async function ask(message) {
+   const {chart} = chartContext(birth,message,new Date(),{history});
+   const {answer} = await chat.answer({message,chart,history,forecast:null});
+   history.push({role:'user',content:message},{role:'assistant',content:answer});
+   return answer;
+  }
+  const first = await ask(question);
+  const simple = await ask('Если попроще?');
+  const example = await ask('Объясни на примере');
+  const detailed = await ask('Расскажи подробнее');
+  for (const plain of [simple, example]) {
+   assert.ok(plain.length < first.length);
+   assert.doesNotMatch(plain,/\bMC\b|Меркур|Марс|^\d+\. /imu);
+  }
+  assert.notEqual(simple,example);
+  assert.ok(detailed.length >= 400 && detailed.length > first.length);
+  assert.match(detailed,/MC[^.!?]{0,55}Тельце/u);
+  assert.doesNotMatch(detailed,/В двух командах одна и та же задача/u);
+  assert.ok(!detailed.includes(example));
+  explanations.push(simple);
+ }
+ assert.notEqual(...explanations);
+});
+
+test('a career example after three steps drops the list; a new numbered request uses its own count', async () => {
+ const chat = createLocalChat({model:'fixture',fetchImpl:async()=>stream('Полезно понять, какая работа интересна.')});
+ const history = [];
+ async function ask(message) {
+  const {chart} = chartContext(profile,message,new Date(),{history});
+  const {answer} = await chat.answer({message,chart,history,forecast:null});
+  history.push({role:'user',content:message},{role:'assistant',content:answer});
+  return answer;
+ }
+ const numbered = text => (text.match(/^\d+[.)] /gmu) ?? []).length;
+ assert.equal(numbered(await ask('Какая работа мне подходит? Дай три шага.')),3);
+ const example = await ask('Объясни на примере');
+ assert.equal(numbered(example),0);
+ assert.match(example,/Допустим/u);
+ assert.equal(numbered(await ask('Дай два шага.')),2);
+});
+
 test('elaboration stays with the applied topic rather than an older standard question',async()=>{
  const history=[
   {role:'user',content:'Какая работа мне подходит?'},

@@ -69,6 +69,11 @@ export function chatIntent(message) {
   return 'other';
 }
 export function requestedStepCount(message) {
+  // The previous request describes the topic, not the format of the new turn.
+  const parts = message.split('\nУточнение: ');
+  const latest = parts.at(-1);
+  const keepSteps = /(?:по\s+(?:этим|тем\s+же)\s+(?:шагам|пунктам)|кажд(?:ый|ому)\s+(?:шаг|пункт))/iu.test(latest);
+  message = keepSteps ? parts.reverse().join(' ') : latest;
   const m = /(?<!\p{L})([1-5]|один|два|две|три|четыре|пять)\s+(?:(?:конкретн|практическ|небольш|прост|понятн)\p{L}*\s+)?(?:шаг|действи|совет|пункт)/iu.exec(message);
   return m ? ({один:1,два:2,две:2,три:3,четыре:4,пять:5}[m[1].toLowerCase()] ?? Number(m[1])) : null;
 }

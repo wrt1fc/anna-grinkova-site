@@ -91,7 +91,45 @@ const CARE_EXAMPLES = {
   Рыбы: 'заметить перемену в настроении и просто побыть рядом, пока человек подбирает слова',
 };
 
-export function relationshipStyleAnswer(chart, topic, message, length, explainChart = false) {
+// Examples describe possible exchanges, not events presumed to have happened to the visitor.
+const EVERYDAY_EXCHANGE = {
+  Овен: 'планы на выходные сорвались. Кто-то уже предлагает другое место и тут же спрашивает, хочется ли туда обоим',
+  Телец: 'после утомительной смены ужин уже на столе. Вроде мелочь, а сколько в ней внимания к человеку',
+  Близнецы: 'один возвращается домой с неожиданной идеей. Другой задаёт встречный вопрос, и по дороге из кухни успевает завязаться целый разговор',
+  Рак: 'после семейного праздника хочется тишины. Близкий это замечает и оставляет вечер свободным',
+  Лев: 'кто-то наконец закончил трудное дело. Рядом есть человек, который замечает, сколько усилий туда ушло, и искренне радуется вместе с ним',
+  Дева: 'день и так забит делами, а тут ещё надо забрать посылку. Близкий предлагает заехать за ней по пути, и вечер становится чуть легче',
+  Весы: 'одному хочется в гости, другому — домой. Можно спокойно обсудить оба желания и вместе решить, как провести вечер',
+  Скорпион: 'после неловкого разговора приходит сообщение «Как ты после вчерашнего?». Есть время ответить честно, и сказанное останется между двоими',
+  Стрелец: 'один давно мечтает освоить что-то новое. Второй запоминает это и предлагает вместе сходить на первое занятие',
+  Козерог: 'планы вдруг поменялись. Человек сам предупреждает и предлагает другое время, так что никому не приходится гадать, состоится ли встреча',
+  Водолей: 'у каждого свои увлечения на вечер. Один идёт на репетицию, другой зовёт друзей, а потом обоим интересно рассказать, как всё прошло',
+  Рыбы: 'после тяжёлого дня слова находятся не сразу. Человек рядом это замечает, наливает чай и даёт договорить в своём темпе',
+};
+const sceneFor = sign => `Представь, что ${EVERYDAY_EXCHANGE[sign]}.`;
+
+export function partnerConversationAnswer(chart, length, style, previous = '') {
+  const seventh = chart.relationship.seventhHouse;
+  const points = stableNeeds(chart);
+  const point = points.find(p => p.key === 'venus') ?? points[0];
+  const sign = seventh?.sign ?? point?.sign;
+  if (!sign) return null;
+  const opening = `${chart.subject?.kind === 'selected' ? 'Этому человеку' : 'Тебе'} может быть хорошо с тем, кто ${PARTNER_BEHAVIOUR[sign]}.`;
+  if (style === 'example') return `${sceneFor(sign)} Вот как это может выглядеть между двоими.`;
+  if (style === 'plain') return `Это видно по поступкам. Например, человек ${PARTNER_BEHAVIOUR[sign]}. Такая мелочь может многое значить в паре.`;
+  const basis = seventh ? `В карте 7-й дом в ${SIGN_PREPOSITIONAL[sign]} — по нему смотрят, что притягивает в партнёре.`
+    : `В карте ${placement(point)}. Это одна из подсказок о том, что привлекает в человеке.`;
+  if (length !== 'detailed') return `${opening} ${basis}`;
+  const ruler = seventh?.rulers[0];
+  const detail = ruler?.house ? `Его управитель ${ruler.name} стоит в ${ruler.house}-м доме. В обычной жизни это может означать, что двоим особенно приятно ${PAIR_ACTIVITIES[ruler.house]}.`
+    : 'Без точного времени рождения можно говорить о знаках планет. Какие из этих черт особенно важны, легче заметить в реальном общении.';
+  const scene = sceneFor(sign);
+  const example = previous.includes(scene)
+    ? `Если продолжить тот пример, важен и ответный шаг. Можно ${CARE_EXAMPLES[sign]}. Так оба человека получают возможность проявить себя.` : scene;
+  return `${opening} ${example}\n\n${basis} ${detail}\n\nИногда после встречи запоминается одна мелочь — слова, жест или то, как удалось договориться. По таким моментам обычно легче почувствовать, с кем хочется видеться чаще.`;
+}
+
+export function relationshipStyleAnswer(chart, topic, message, length, { explainChart = false, plain = false, example = false, previous = '' } = {}) {
   const selected = chart?.subject?.kind === 'selected';
   const ownQuestion = /(?<!\p{L})(?:я|мне|меня)(?!\p{L})/iu.test(message);
   if (chart?.subject?.kind === 'unknown' || (selected && ownQuestion) || (!selected && !ownQuestion)) {
@@ -106,6 +144,10 @@ export function relationshipStyleAnswer(chart, topic, message, length, explainCh
   const point = needs.find(p => p.key === preferred) ?? needs.find(p => ['moon', 'venus'].includes(p.key));
   if (!point) return 'В эти сутки меняются положения, по которым можно разобрать этот вопрос. Уточни время рождения в профиле.';
   const sign = point.sign;
+  if (example) return `${sceneFor(sign)} ${topic === 'care' ? 'Такой маленький жест и есть забота.' : 'В такой момент легко почувствовать, что рядом свой человек.'}`;
+  if (plain) return topic === 'care'
+    ? `Это про готовность ${CARE_EXAMPLES[sign]}. У другого человека остаётся ощущение, что его услышали.`
+    : `Речь о том, с кем легко быть собой. Здесь особенно ценен человек, который ${PARTNER_BEHAVIOUR[sign]}.`;
   if (explainChart && point.house && length !== 'detailed') {
     return `${placement(point)} в ${point.house}-м доме. По знаку здесь читаются ${QUALITIES[sign]}. Дом добавляет бытовую деталь: для двоих может быть важно ${PAIR_ACTIVITIES[point.house]}.`;
   }
@@ -113,13 +155,15 @@ export function relationshipStyleAnswer(chart, topic, message, length, explainCh
   const perspective = selected ? 'Человеку из выбранного профиля' : 'Тебе';
   const opening = topic === 'care' ? `Один из способов показать заботу — ${CARE_EXAMPLES[sign]}.`
     : `${perspective} может быть особенно хорошо рядом с тем, кто ${PARTNER_BEHAVIOUR[sign]}.`;
-  const meaning = point.key === 'moon' ? 'ощущение близости и привычный способ поддержать другого' : 'то, как человек выражает симпатию';
   let text = topic === 'care'
-    ? `${opening} В карте ${placement(point)}. По этому положению в отношениях читают ${meaning}.`
+    ? `${opening} В карте ${placement(point)} — отсюда эта деталь про ${point.key === 'moon' ? 'поддержку в повседневных мелочах' : 'то, как выражается симпатия'}.`
     : `${opening} В карте ${placement(point)}. В этой трактовке важны ${QUALITIES[sign]}.`;
   if (length === 'detailed' || explainChart) {
     const other = needs.find(p => p.key !== point.key && ['venus', 'moon'].includes(p.key));
-    if (other) text += `\n\nЕсть и другая сторона — ${placement(other)}. Например, человек рядом ${PARTNER_BEHAVIOUR[other.sign]}, и на такой отклик легче ответить взаимностью.`;
+    const scene = sceneFor(sign);
+    const example = previous.includes(scene) ? 'У того примера есть продолжение. Бывает, человек сразу откликается, а бывает, возвращается к разговору только вечером. Уже то, что ему оставили такую возможность, может много значить.' : scene;
+    text = `${opening}\n\n${example} ${topic === 'care' ? 'Иногда именно этот маленький жест и запоминается надолго.' : 'Здесь важен сам отклик: человек услышал, что происходит, и нашёл время побыть рядом.'}\n\nВ карте ${placement(point)}. С этим положением связывают ${QUALITIES[sign]}.`;
+    if (other && other.sign !== sign) text += ` ${placement(other)} добавляет ещё один штрих: в ответ особенно ценится, когда человек ${PARTNER_BEHAVIOUR[other.sign]}.`;
     text += topic === 'care'
       ? '\n\nВспомни недавний разговор с близким человеком. Что именно помогло ему в тот день? Иногда это совсем маленький жест, к которому хочется вернуться.'
       : '\n\nМожно вспомнить момент, когда рядом с человеком было легко оставаться собой. Как он отреагировал на просьбу или несогласие? В таких деталях проще заметить, какие качества действительно ценны в паре.';

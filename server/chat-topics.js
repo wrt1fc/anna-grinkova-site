@@ -48,16 +48,26 @@ const APPLICATION_CLARIFICATION=/^\s*(?:а\s+)?как\s+это\s+проявля�
 export function applicationClarification(question){
  return String(question).split('\nУточнение: ').reverse().map(part=>APPLICATION_CLARIFICATION.exec(part)?.[1]).find(Boolean)??null;
 }
-export const isSimplificationRequest=message=>/^\s*(?:а\s+)?(?:если\s+)?(?:(?:объясни(?:ть)?|скажи|расскажи|можно)\s+(?:это\s+)?)?(?:совсем\s+)?(?:проще|попроще|по[-\s]простому|простыми\s+словами|обычными\s+словами|без\s+(?:терминов|сложных\s+слов)|короче)(?:\s*,?\s*без\s+(?:планет|знаков|домов|терминов)(?:\s*(?:,|и)\s*(?:планет|знаков|домов|терминов))*)?(?:\s*,?\s*пожалуйста)?[.!?…]*\s*$/iu.test(message);
+export const isSimplificationRequest=message=>/^\s*(?:(?:а|и|ну)\s+)?(?:если\s+)?(?:(?:объясни(?:ть)?|скажи|расскажи|можно|можешь(?:\s+(?:объяснить|сказать|рассказать))?)\s+(?:это\s+)?)?(?:(?:совсем|чуть|немного|ещ[её])\s+)?(?:проще|попроще|по[-\s]простому|простыми\s+словами|обычными\s+словами|без\s+(?:терминов|сложных\s+слов)|короче)(?:\s*,?\s*без\s+(?:планет|знаков|домов|терминов)(?:\s*(?:,|и)\s*(?:планет|знаков|домов|терминов))*)?(?:\s*,?\s*пожалуйста)?[.!?…]*\s*$/iu.test(message);
 export const wantsNoAstroTerms=message=>/по[-\s]простому|обычными\s+словами|без\s+(?:астрологическ\p{L}*\s+)?(?:терминов|сложных\s+слов|домов|планет|знаков|названий\s+(?:планет|знаков))|не\s+(?:называй|используй|упоминай)[^.!?]{0,30}(?:термин|названи\p{L}*\s+планет|планет|знак|дома|домов)/iu.test(message);
-export const asksForMeaning=message=>/^\s*(?:(?:а|и|ну)\s+)?(?:что\s+это\s+(?:значит|зачит|хначит|означает)|что\s+имеется\s+в\s+виду|как\s+это\s+понять|объясни(?:\s+это)?|как\s+это\s+выглядит\s+на\s+практике)(?:\s+простыми\s+словами)?[.!?…]*\s*$/iu.test(message);
+const ON_AN_EXAMPLE = /^(?:(?:объясни|поясни|покажи|можно|если|можешь(?:\s+(?:объяснить|пояснить|показать))?)\s+(?:это\s+)?)?на\s+(?:(?:простом|конкретном|обычном|бытовом)\s+)?примере$/iu;
+const GIVE_AN_EXAMPLE = /^(?:(?:дай|приведи|покажи|можно|можешь\s+привести)\s+)?(?:(?:простой|конкретный|обычный|бытовой)\s+)?пример$/iu;
+export function isExampleFollowUp(message) {
+  const text = String(message).trim().replace(/^(?:а|и|ну)\s+/iu, '')
+    .replace(/(?:\s+из\s+жизни)?(?:\s*,?\s*пожалуйста)?[.!?…]*$/iu, '').trim();
+  return ON_AN_EXAMPLE.test(text) || GIVE_AN_EXAMPLE.test(text);
+}
+export const asksForMeaning=message=>isExampleFollowUp(message)||/^\s*(?:(?:а|и|ну)\s+)?(?:что\s+это\s+(?:значит|зачит|хначит|означает)|что\s+имеется\s+в\s+виду|как\s+это\s+понять|объясни(?:\s+это)?|как\s+это\s+выглядит\s+на\s+практике)(?:\s+простыми\s+словами)?[.!?…]*\s*$/iu.test(message);
 export const isNatalOverview=message=>/^\s*что\s+(?:самое\s+)?(?:главное|важное)\s+в\s+моей\s+(?:натальной\s+)?карте[.!?…]*\s*$/iu.test(message);
 export const asksForStrengths=message=>/^\s*какие\s+(?:у\s+меня\s+)?(?:мои\s+)?сильные\s+стороны(?:\s+у\s+меня)?(?:\s+по\s+(?:моей\s+)?(?:натальной\s+)?карте)?[.!?…]*\s*$/iu.test(message);
-export const isElaborationFollowUp=message=>/^\s*(?:а\s+)?(?:(?:расскажи|объясни|разбери|можно|можешь(?:\s+рассказать|\s+объяснить)?)\s+)?(?:об\s+этом\s+)?(?:подробнее|поподробнее)(?:\s+об\s+этом)?(?:\s*,?\s*пожалуйста)?[.!?…]*\s*$/iu.test(message);
+const DETAIL_PREFIX = String.raw`^\s*(?:(?:а|и|ну|тогда)\s+)?(?:(?:расскажи|объясни|разбери|опиши|можно|можешь(?:\s+(?:рассказать|объяснить|разобрать))?)\s+)?(?:об\s+этом\s+)?(?:(?:чуть|немного|ещ[её])\s+)?(?:подробн(?:ее|о)|поподробнее|детальнее)`;
+const DETAIL_FOLLOWUP = new RegExp(DETAIL_PREFIX + String.raw`(?:\s+об\s+этом)?(?:\s*,?\s*пожалуйста)?[.!?…]*\s*$`, 'iu');
+const DETAIL_NAMED = new RegExp(DETAIL_PREFIX + String.raw`\s+(?:про|о|об|как|почему|что)\s+\p{L}`, 'iu');
+export const isElaborationFollowUp=message=>DETAIL_FOLLOWUP.test(message);
 export const hasAnsweredTopic=history=>history.at(-1)?.role==='assistant' && history.some(turn=>turn.role==='user');
 export function requestsDetailedAnswer(message,history=[]){
  return isElaborationFollowUp(message) ? hasAnsweredTopic(history)
-   : /^\s*(?:расскажи|объясни|разбери|опиши)\s+(?:чуть\s+)?подробн(?:ее|о)\s+\p{L}/iu.test(message);
+   : DETAIL_NAMED.test(message) || /^\s*(?:расскажи|объясни|разбери|опиши)\s+(?:чуть\s+)?подробн(?:ее|о)\s+\p{L}/iu.test(message);
 }
 export const isMeaningClarification=message=>isSimplificationRequest(message)||asksForMeaning(message);
 const UNSPECIFIED_FIT = /^\s*(?:(?:а|и|тогда)\s+)?что\s+мне\s+(?:подходит|подойд[её]т)[?!.…]*\s*$/iu;

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chartContext } from '../server/chat-grounding.js';
 import { chatIntent } from '../server/chat-intent.js';
-import { groundingQuestion, partnerReadingTurn } from '../server/chat-topics.js';
+import { asksForMeaning, groundingQuestion, isExampleFollowUp, isSimplificationRequest, partnerReadingTurn, requestsDetailedAnswer } from '../server/chat-topics.js';
 import { historyForQuestion } from '../server/local-chat.js';
 
 const positive = [
@@ -34,6 +34,36 @@ test('dependent follow-ups inherit the last user topic; complete questions reset
   assert.equal(chartContext(null,'Сколько стоит подписка?',new Date(),{history}).chart,null);
   assert.equal(chartContext(null,'Какой прогноз на сегодня?',new Date(),{history}).chart,null);
   assert.equal(chartContext(null,'А подробнее?',new Date(),{history:[{role:'user',content:'Что означает моя карта дня?'}]}).chart,null);
+});
+
+test('casual requests for detail, a simpler answer or an example retain the last subject', () => {
+  const turns = [
+    ['А можешь чуть подробнее?', 'detail'],
+    ['Ну расскажи немного подробнее об этом, пожалуйста.', 'detail'],
+    ['Объясни на примере', 'example'],
+    ['А можешь объяснить это на простом примере?', 'example'],
+    ['Приведи пример из жизни.', 'example'],
+    ['Если попроще?', 'simple'],
+    ['А можешь сказать чуть проще?', 'simple'],
+  ];
+  for (const subject of ['Какой человек мне подходит?', 'Как я выражаю заботу?', 'Какие у меня сильные стороны?', 'Какая работа мне подходит?']) {
+    const history = [{ role:'user', content:subject }, { role:'assistant', content:'Ответ по теме.' }];
+    for (const [ask, kind] of turns) {
+      assert.equal(groundingQuestion(ask, history), subject + '\nУточнение: ' + ask);
+      assert.equal(requestsDetailedAnswer(ask, history), kind === 'detail', ask);
+      assert.equal(isExampleFollowUp(ask), kind === 'example', ask);
+      assert.equal(isSimplificationRequest(ask), kind === 'simple', ask);
+      if (kind === 'example') assert.ok(asksForMeaning(ask));
+    }
+    history.push({ role:'user', content:'Если попроще?' }, { role:'assistant', content:'Объяснение.' });
+    assert.equal(groundingQuestion('Объясни на примере', history), subject + '\nУточнение: Объясни на примере');
+    for (const ask of ['А можешь чуть подробнее про мою работу?', 'Объясни на примере, как я выражаю заботу.', 'Приведи пример квадратуры Луны и Марса.', 'Если попроще, какую работу выбрать?']) {
+      assert.equal(groundingQuestion(ask, history), ask);
+      assert.equal(isExampleFollowUp(ask), false, ask);
+    }
+  }
+  assert.equal(requestsDetailedAnswer('А можешь чуть подробнее?', []), false);
+  assert.equal(requestsDetailedAnswer('А можешь чуть подробнее про мою работу?', []), true);
 });
 
 test('a jealousy question is not turned into another ideal-partner overview',()=>{
