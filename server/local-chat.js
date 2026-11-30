@@ -330,6 +330,10 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
           if (chart.relationship && !chart.relationship.seventhHouse && chart.relationship.needs.every(p => chart.uncertainPositions?.includes(p.key))) {
             return publishContext('Для этого разбора нужно уточнить время рождения в профиле. В течение суток меняются знаки планет, по которым здесь можно описать отношения.', 'partner-birth-time');
           }
+          if (partnerTurn === 'chart' && chart.relationship) {
+            const text = groundedRelationshipAnswer(chart, length, 'chart', history.at(-1)?.content);
+            return publishContext(text, 'partner-chart-explanation');
+          }
         }
         if(explainMeaning&&!history.some(turn=>turn.role==='assistant'))return publishContext('Какую мысль нужно пояснить? Пришли фразу, и я объясню её простыми словами.','meaning-needs-context');
         if(isElaborationFollowUp(message)&&!hasAnsweredTopic(history))return publishContext('О чём рассказать подробнее? Напиши тему или пришли фразу, которую хочется разобрать.','detail-needs-context');

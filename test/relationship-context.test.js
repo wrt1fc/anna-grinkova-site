@@ -127,6 +127,7 @@ test('repeated partner clarifications still receive a distinct answer if the mod
     for (const [index, message] of questions.entries()) {
       const { chart } = chartContext(profile, message, new Date(), { history });
       const result = await chat.answer({ message, forecast, chart, history });
+      if (message === 'а по карте?') assert.equal(result.answerSource, 'context');
       if (index === questions.length - 1) {
         assert.notEqual(result.answer, history.at(-1).content);
         assert.match(result.answer, /дом|Венер|Лун|Марс/iu);
