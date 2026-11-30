@@ -18,10 +18,13 @@ export function conversationalOpening(answer, history = []) {
 const HUMOR_DIRECTION = /^(?:(?:а|но|и|давай|можно|только|теперь|ответь|расскажи|объясни|покажи|дай|приведи)\s+)*(с\s+(?:л[её]гким\s+)?юмором|с\s+шуткой|(?:шуточный|шутливый|смешной)\s+пример|на\s+(?:шуточном|шутливом|смешном)\s+примере|без\s+(?:шуток|юмора|иронии)|не\s+шути|не\s+(?:надо|нужно)\s+шутить|(?:я\s+)?не\s+хочу\s+шуток|(?:мне\s+)?(?:сейчас\s+)?не\s+до\s+шуток|серь[её]зно)(?:\s*,?\s*пожалуйста)?[?!.…]*$/iu;
 const NO_HUMOR = /без\s+(?:шуток|юмора|иронии)|не\s+(?:шути|(?:надо|нужно)\s+шутить|хочу\s+шуток|до\s+шуток)/iu;
 export function humorDirection(message) {
-  if (!/шут|смешн|юмор|ирони|серь[её]зно/iu.test(message)) return null;
+  if (!/шут|смешн|забавн|юмор|ирони|серь[её]зно/iu.test(message)) return null;
   const text = message.trim();
   const parse = (clause, topic) => {
-    const match = HUMOR_DIRECTION.exec(clause);
+    const direction = clause.replace(/^(?:(?:а|и)\s+)?(?:теперь\s+)?(?:тот\s+же\s+смысл|то\s+же\s+самое)\s+/iu,'')
+      .replace(/забавн(ый|ом)(?:\s+(?:бытов(?:ой|ом)|жизненн(?:ый|ом)))?(?=\s+пример)/iu,
+        (_,ending)=>ending==='ом'?'смешном':'смешной');
+    const match = HUMOR_DIRECTION.exec(direction);
     if (!match) return null;
     const tone = NO_HUMOR.test(match[1]) || /^серь/iu.test(match[1]) ? 'serious' : 'playful';
     return {tone, message:topic || (tone === 'playful' ? 'Объясни на примере' : 'Что это значит?')};

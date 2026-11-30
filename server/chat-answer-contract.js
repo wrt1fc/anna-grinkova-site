@@ -2,7 +2,7 @@ import {namedChartPoints,calculatedPointMeaning} from './chart-answer-check.js';
 import {wantsNoAstroTerms,asksForMeaning,isNatalOverview} from './chat-topics.js';
 import {chatIntent} from './chat-intent.js';
 import {methodicReference} from './methodic-reference.js';
-import {foreignChartReference,pronounPositionReference} from './chat-subject.js';
+import {explicitThirdPersonGender,foreignChartReference,positionQuestionWording,pronounPositionReference} from './chat-subject.js';
 import {calculatedFactAnswer} from './chat-fact-answers.js';
 import {POINT_NAMES} from './astro-chart.js';
 
@@ -20,11 +20,15 @@ export function foreignChartClarification(question,forecast,chart){
  const mixed=/(?<!\p{L})(?:мой|моя|моё|мое|мои)\s+(?:Марс|Венер|Лун|Солнц|Меркур|Юпитер|Сатурн|Уран|Нептун|Плутон|асцендент)/iu.test(question);
  if(chart?.partner&&relation==='partner'&&/совместим|сравни|подходим/iu.test(question))return null;
  const pronounOnly=pronounPositionReference(question)&&!/(?:сестры|брата|матери|мамы|отца|папы|сына|дочери|реб[её]нка|подруги|друга|коллеги|мужа|жены|партн[её]ра)/iu.test(question);
- const expectedGender=/сестры|матери|мамы|дочери|подруги|жены/iu.test(question)||pronounOnly&&/(?<!\p{L})(?:у\s+не[её]|е[её])(?!\p{L})/iu.test(question)?'female'
-   :/брата|отца|папы|сына|друга|мужа/iu.test(question)||pronounOnly&&/(?<!\p{L})(?:у\s+него|его)(?!\p{L})/iu.test(question)?'male':null;
- const selected=forecast?.subject;
+ const expectedGender=pronounOnly?explicitThirdPersonGender(question):/сестры|матери|мамы|дочери|подруги|жены/iu.test(question)?'female'
+   :/брата|отца|папы|сына|друга|мужа/iu.test(question)?'male':null;
+ const selected=forecast?.subject??(chart?.subject?.kind==='selected'?chart.subject:null);
  const selectedGender=selected?.gender??(/сестра|мама|мать|дочь|жена|подруга/iu.test(selected?.label??'')?'female':/брат|папа|отец|сын|муж|друг(?!а)/iu.test(selected?.label??'')?'male':null);
- if(pronounOnly&&selected?.relation&&!mixed&&(!expectedGender||!selectedGender||selectedGender===expectedGender))return null;
+ if(pronounOnly&&!mixed) {
+  if(selected?.relation&&expectedGender&&selectedGender===expectedGender)return null;
+  if(selected?.relation&&!selectedGender)return 'Ты имеешь в виду человека из открытой карты? Уточни, о ком речь, или выбери нужный профиль в разделе «Близкие люди».';
+  return 'О ком именно ты спрашиваешь? Выбери нужного человека в разделе «Близкие люди», чтобы я могла посмотреть положение в его карте.';
+ }
  if(selected?.relation===relation&&!mixed&&(!expectedGender||selectedGender===expectedGender))return null;
  return 'Для положений другого человека нужны его данные рождения и выбранный профиль. Сейчас нельзя переносить на него твою карту. Выбери нужного человека в разделе «Близкие люди»; если вопрос сразу о двух людях, уточни, какой показатель для кого разобрать.';
 }
@@ -37,12 +41,16 @@ export function knownServiceReply(question){
 }
 
 export function selectedPositionAnswer(question,forecast,chart){
- const location=/^\s*(?:а\s+)?(где|в\s+каком\s+(знаке|доме))\s+/iu.exec(question);
+ const wording=positionQuestionWording(question);
+ const location=/(?<!\p{L})(где|в\s+каком\s+(знаке|доме))(?!\p{L})/iu.exec(wording);
  if(!location||!forecast?.subject||!foreignChartReference(question)||foreignChartClarification(question,forecast,chart)||chart?.partner)return null;
  const keys=namedChartPoints(question);
  if(keys.length!==1)return null;
- const allowed=new Set('а где находится стоит расположен расположена расположено планета планеты моей моего нашей нашего сестры брата матери мамы отца папы сына дочери ребёнка ребенка подруги друга коллеги мужа жены партнера партнёра в во каком знаке доме у него неё нее её ее его натальной карте гороскопе пожалуйста'.split(' '));
- if(!question.match(/[\p{L}\p{N}]+/gu)?.every(w=>allowed.has(w.toLowerCase())||namedChartPoints(w).includes(keys[0])))return null;
+ if(/транзит|сегодня|завтра|на\s+небе/iu.test(question))return null;
+ const allowed=new Set('а и хорошо где планета планеты моей моего нашей нашего сестры брата матери мамы отца папы сына дочери ребёнка ребенка подруги друга коллеги мужа жены партнера партнёра в во каком знаке доме у него неё нее её ее его натальной карте гороскопе пожалуйста'.split(' '));
+ if(!wording.match(/[\p{L}\p{N}]+/gu)?.every(w=>allowed.has(w.toLowerCase())||namedChartPoints(w).includes(keys[0])))return null;
+ if(/(?<!\p{L})сейчас(?!\p{L})/iu.test(question) && !/натальн\p{L}*\s+карт|карт\p{L}*\s+рождения/iu.test(question))
+   return 'Ты спрашиваешь, где планета была при рождении или где она находится сегодня? Это два разных положения.';
  const pointName=POINT_NAMES[keys[0]];
  const requested=location[2]?`В каком ${location[2].toLowerCase()} мой ${pointName}?`:`Где мой ${pointName} в натальной карте?`;
  const answer=calculatedFactAnswer(chart,requested);

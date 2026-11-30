@@ -20,15 +20,20 @@ import {careerReadingProblem} from './career-reading.js';
 import {editorialReading} from './editorial-reading.js';
 import { groundedNatalAnswer, natalOverviewAnswer, wrongCalculatedClaim, personalSolarSignAnswer, plainNatalAnswer, uncertainNatalAnswer, calculatedPointMeaning, strengthFollowUpAnswer } from './chart-answer-check.js';
 import { groundingQuestion, applicationClarification } from './chat-topics.js';
-import { isGeneralAstrologyQuestion } from './chat-grounding-scope.js';
+import {declinesPersonalChart,excludesNatalReading,isGeneralAstrologyQuestion} from './chat-grounding-scope.js';
 import { extractLearningSignal, learningSignalDiagnostics, LEARNING_SIGNAL, LEARNING_SIGNAL_INSTRUCTION } from './learning-signals.js';
 import {conversationTopicAnswer, explanationGuidance, incompleteMoneyExplanation, calculatedMoneyExplanation, wrongMoneyRulerClaim, practicalIntentAnswer, intentAnswerProblem} from './chat-explanation.js';
 import {focusedChart} from './chat-chart-focus.js';
 import {chartRecords,recordAnswerProblem,anchorRecordReply} from './chart-records.js';
-import {personalSolarSignQuestion,isMeaningClarification,isExampleFollowUp,isSimplificationRequest,repeatedSimplification,wantsNoAstroTerms,asksForMeaning,isNatalOverview,asksForStrengths,isElaborationFollowUp,hasAnsweredTopic,requestsDetailedAnswer,chatTurnFormat} from './chat-topics.js';
+import {isBriefRevision,personalSolarSignQuestion,isMeaningClarification,isExampleFollowUp,isSimplificationRequest,repeatedSimplification,wantsNoAstroTerms,asksForMeaning,isNatalOverview,asksForStrengths,isElaborationFollowUp,hasAnsweredTopic,requestsDetailedAnswer,chatTurnFormat} from './chat-topics.js';
 import {isClearlyOffTopic, incomeRulerExplanation, chatIntent, careerReadingKind, standardCareerQuestion, requestedStepCount} from './chat-intent.js';
 import {factAnswersEnabled,calculatedFactAnswer,physicalInferenceQuestion,physicalInferenceAnswer} from './chat-fact-answers.js';
 import {basicFactExplanation, plainAscendantDefinition} from './basic-fact-explanation.js';
+import {natalFactReply,natalFactTurn} from './natal-fact-dialogue.js';
+import {everydayDialogueAnswer} from './everyday-dialogue.js';
+import {restReading} from './rest-reading.js';
+import {ungroundedComparison} from './choice-reading.js';
+import {ungroundedPlacementReply} from './ungrounded-placement.js';
 import {houseMentions} from './anna-method.js';
 import {chartSubject} from './chat-subject.js';
 import {foreignChartClarification,knownServiceReply,unsupportedStrategyReply,answerContractProblems,plainLanguageFallback,relationshipTimingReply,selectedPositionAnswer} from './chat-answer-contract.js';
@@ -151,7 +156,8 @@ export function firstPassSystem({message, chart = null, mode = null, history = [
     : '';
   const conversationalDetail = everydayStyle && length !== 'short'
     ? ' Когда это помогает объяснить мысль, задержись на одной узнаваемой мелочи: что человеку предложили, что он ответил, почему этот момент важен. Покажи, что это придуманный пример. О детстве, семье и личном опыте человека говори только с его слов. На простой вопрос достаточно прямого ответа.' : '';
-  const publication = mode!==TAROT_MODE?'\nНе устанавливай характер или тревожность как факт по карте: трактовки являются предположениями, которые человек сверяет со своим опытом.'+(wantsNoAstroTerms(message)?' Человек просит без терминов: не называй планеты, знаки, аспекты и номера домов; передай смысл обычными словами.':'')+ownership+everydayStyle+conversationalDetail:'';
+  const followUpStyle = history.length ? ' При уточнении сохрани цель человека и измени именно то, о чём он просит. Когда просят фразу для другого человека, напиши саму реплику. Если человек сменил тему, отвечай на новый вопрос.' : '';
+  const publication = mode!==TAROT_MODE?'\nНе устанавливай характер или тревожность как факт по карте: трактовки являются предположениями, которые человек сверяет со своим опытом.'+(wantsNoAstroTerms(message)?' Человек просит без терминов: не называй планеты, знаки, аспекты и номера домов; передай смысл обычными словами.':'')+ownership+everydayStyle+conversationalDetail+followUpStyle:'';
   // Opt-in for isolated training/evaluation only; production keeps its existing prompt.
   if (learningSignals && mode !== TAROT_MODE && ['18','29'].includes(process.env.ANNA_TRAINING_PROMPT_VERSION)) {
     const style=process.env.ANNA_TRAINING_PROMPT_VERSION==='29'?style29:style19;
@@ -252,6 +258,8 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
       const size = answerSize(mode, length);
       if (!size) throw new Error('Unknown answer length');
       const question = groundingQuestion(message, history);
+      const withoutChart = mode!==TAROT_MODE && declinesPersonalChart(question);
+      if(withoutChart){chart=null;forecast=null;materials=[];}
       const serious = mode !== TAROT_MODE && needsSeriousTone(question, history, tone);
       const previousAnswers = history.filter(item => item.role === 'assistant').map(item => item.content);
       // An explicit request can follow an earlier illustration. Otherwise give
@@ -286,8 +294,8 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
         return issues;
       };
       const recordProblem = text => !explainMeaning && !(career && isSimplificationRequest(message)) && process.env.ANNA_CHART_FOCUS==='30' && mode!==TAROT_MODE && recordAnswerProblem(text,chart,question);
-      const publishContext=(text,reason,exampleKind)=>{
-        const answer=conversationalOpening(illustrate(text,exampleKind),history);
+      const publishContext=(text,reason,exampleKind,compact=false)=>{
+        const answer=compact?text:conversationalOpening(illustrate(text,exampleKind),history);
         if(answer.length>size.maxChars)throw new Error('Context clarification exceeds answer size');
         onDecision?.({stage:'publication',source:'server-context',changed:true,reason});
         onDelta?.(answer,answer);
@@ -343,9 +351,20 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
         onDelta?.(answer, answer);
         return {answer,model:null,answerSource:'context',length,truncated:false,contextVersion:chatContext.version,learningSuggested:false,scopeFiltered:true};
       }
-      if(mode!==TAROT_MODE){
+      if(withoutChart){
+        const comparison=ungroundedComparison(question,length);
+        if(comparison)return publishContext(comparison,'practical-comparison');
+      }
+      if(mode!==TAROT_MODE&&!withoutChart){
+        const factTurn = excludesNatalReading(question)?null:natalFactTurn(message,history);
+        const precise = factTurn&&natalFactReply(factTurn,chart,forecast);
+        if(precise)return publishContext(precise,'natal-fact-dialogue',null,factTurn.compact);
         const fixed=foreignChartClarification(question,forecast,chart)??knownServiceReply(question)??unsupportedStrategyReply(question,chart,materials,history)??relationshipTimingReply(question)??uncertainNatalAnswer(chart,question);
         if(fixed)return publishContext(fixed,'context-contract');
+        const dialogue = everydayDialogueAnswer({chart,message,history,length});
+        if(dialogue)return publishContext(dialogue,'everyday-dialogue',null,isBriefRevision(message));
+        const rest = !excludesNatalReading(question)&&restReading(chart,question,message,length,tone,serious);
+        if(rest)return publishContext(rest,'rest-reading');
         const definition = plainAscendantDefinition(question,message,length,history);
         if (definition) return {...publishContext(definition,'ascendant-definition'),learningSuggested:learningSignals && question===message};
         const editorial = editorialReading({chart,question,message,length,history,tone});
@@ -505,6 +524,10 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
       const parsed = extractLearningSignal(text);
       const cleaned = cleanRepeatedSentences(truncated ? lastFullSentence(parsed.answer.slice(0, size.maxChars)) : parsed.answer).trim()
         .replace(/(?<!\p{L})(?:Смотр|Смотрр|Смот),/giu, 'Смотри,');
+      if(mode!==TAROT_MODE){
+        const clarification=ungroundedPlacementReply(cleaned,{chart,question,message,forecast,history});
+        if(clarification)return publishContext(clarification,'unverified-natal-placement');
+      }
       if (cleaned.length < MIN_ANSWER_CHARS) throw new Error('Local chat returned an invalid answer');
       let answer = conversationalOpening(cleaned, history);
       if (answer.length > size.maxChars) {

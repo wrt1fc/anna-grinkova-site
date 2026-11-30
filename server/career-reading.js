@@ -2,6 +2,7 @@ import {POINT_NAMES} from './astro-chart.js';
 import {SIGN_PREPOSITIONAL} from './anna-method.js';
 import {isElaborationFollowUp, isExampleFollowUp, isMeaningClarification, wantsNoAstroTerms} from './chat-topics.js';
 import {requestedStepCount} from './chat-intent.js';
+import {asksForSingleIndicator} from './career-options.js';
 
 // Everyday examples of the career themes in config/natal-texts.json (sections.mc).
 // Each trial is something the person can actually do before choosing a role.
@@ -205,8 +206,8 @@ export function careerComparisonAnswer(chart, question, length, options) {
   if (!point || !EXAMPLES[point.sign]) return null;
   const [topic, ...clarifications] = question.split('\nУточнение: ');
   const last = clarifications.at(-1) ?? topic;
-  const difficult = /сложн|трудн|чего\s+опасаться/iu.test(last);
-  const basis = /указывает|откуда\s+это\s+видно|^а?\s*по\s+(?:моей\s+)?карте/iu.test(last);
+  const difficult = /сложн|трудн|утомл|утомит|выматыва|устать|уставать|чего\s+опасаться/iu.test(last);
+  const basis = asksForSingleIndicator(last)||/указывает|откуда\s+это\s+видно|^а?\s*по\s+(?:моей\s+)?карте/iu.test(last);
   const plain = plainReading(question);
   if (clarifications.length && !difficult && !basis && !plain && !isElaborationFollowUp(last)
     && !/какой\s+из\s+(?:этих\s+)?(?:вариантов|них)/iu.test(last)) return null;
@@ -217,6 +218,8 @@ export function careerComparisonAnswer(chart, question, length, options) {
     ? 'Я бы начала с направления «' + fit[0].name.toLowerCase() + '».'
     : 'У этих вариантов есть общая сторона: в обоих можно ' + theme + '.';
   if (difficult) {
+    const mentioned=options.filter(option=>option.match.test(last));
+    if (clarifications.length && mentioned.length===1) return mentioned[0].name+' — '+mentioned[0].hard+'.';
     return first.name + ' — ' + first.hard + '.\n\n' + second.name + ' — ' + second.hard
       + '.' + (length === 'short' ? '' : ' По карте ориентир такой: где даже после неудачной пробы хочется вернуться к задаче и ' + GROWTH_SKILL[point.sign] + '?');
   }
@@ -228,7 +231,7 @@ export function careerComparisonAnswer(chart, question, length, options) {
     const action = point.key !== 'mars' && mars && !chart.uncertainPositions?.includes('mars') && ACTION_STYLE[mars.sign];
     const fitLine = fit.length===1 ? 'Из этих двух направлений лучше всего эту сторону показывает ' + fit[0].name.toLowerCase() + '.' : 'Эта сторона нужна в обеих профессиях.';
     return (point.key === 'mc' ? 'Я опираюсь здесь на MC ' + signLocation(point.sign) + ' — точку карты, связанную с профессией.' : fact) + ' Это подсказка искать задачи, где можно ' + theme + '. ' + fitLine
-      + (action && length !== 'short' ? ' Ещё я смотрю на Марс ' + signLocation(mars.sign) + '. Он описывает, как взяться за дело: ' + action + '. Такой навык пригодится и там, где нужно придумать решение, и там, где нужно его проверить.' : '');
+      + (action && length !== 'short' && !asksForSingleIndicator(last) ? ' Ещё я смотрю на Марс ' + signLocation(mars.sign) + '. Он описывает, как взяться за дело: ' + action + '. Такой навык пригодится и там, где нужно придумать решение, и там, где нужно его проверить.' : '');
   }
   if (length === 'short') {
     const choice = first.name + ' или ' + second.name.toLowerCase() + '? ';

@@ -1,5 +1,8 @@
 import {isColleagueNegotiation} from './chat-topics.js';
 import {personalCareerComparison} from './career-options.js';
+import {natalFactTurn} from './natal-fact-dialogue.js';
+import {everydayNeedsChart} from './everyday-dialogue.js';
+import {isRestReading} from './rest-reading.js';
 // What a chat question is grounded in besides the day forecast: the calculated natal chart with Anna's money method,
 // the partner's chart for compatibility questions, and matching fragments of her materials. Shared by the live chat
 // and the training set builder, so the tuned model learns on exactly the prompt it is served with.
@@ -9,7 +12,7 @@ import { groundingQuestion, isPartnerPreferenceQuestion, isRelationshipQuestion,
 import { relationshipContext, relationshipStyleTopic } from './relationship-context.js';
 import { careerReadingKind, isClearlyOffTopic } from './chat-intent.js';
 import {isNatalSuggestion} from './chat-suggestions.js';
-import { isGeneralAstrologyQuestion } from './chat-grounding-scope.js';
+import {explicitNatalApplication,excludesNatalReading,declinesPersonalChart,isGeneralAstrologyQuestion} from './chat-grounding-scope.js';
 import {factAnswersEnabled,personalFactRequest} from './chat-fact-answers.js';
 import {foreignChartReference,chartSubject} from './chat-subject.js';
 
@@ -40,8 +43,11 @@ function partnerForPrompt(own, partner) {
 export function chartContext(profile, message, now = new Date(), { partner = null, history = [], subject = null } = {}) {
   if (isClearlyOffTopic(message)) return { chart: null, queries: [] };
   const question = groundingQuestion(message, history);
-  const directFact=factAnswersEnabled()&&personalFactRequest(question);
-  if (!directFact&&isGeneralAstrologyQuestion(question)) return { chart: null, queries: [] };
+  if (declinesPersonalChart(question)) return {chart:null,queries:[]};
+  const allowPersonal=!excludesNatalReading(question);
+  const directFact=factAnswersEnabled()&&personalFactRequest(question) || allowPersonal&&natalFactTurn(message,history)?.personal;
+  const reading=allowPersonal&&(everydayNeedsChart(message,history)||isRestReading(question)||personalCareerComparison(question)||explicitNatalApplication(question));
+  if (!directFact&&!reading&&isGeneralAstrologyQuestion(question)) return { chart: null, queries: [] };
   // groundingQuestion appends this suffix only for a dependent follow-up. Match the
   // complete original editorial question, never arbitrary words inside a new message.
   const followUp = question.lastIndexOf('\nУточнение: ');
@@ -55,18 +61,19 @@ export function chartContext(profile, message, now = new Date(), { partner = nul
   const relationship = scope === 'отношениях' || !scope && (Boolean(styleTopic) || isRelationshipQuestion(question));
   const selectedRelationship = owner.kind === 'selected' && relationship
     && /(?<!\p{L})(?:он|она|ему|ей|него|не[её])(?!\p{L})/iu.test(question);
-  if (!asksAboutChart(question) && !money && !compatibility && !selectedRelationship && !styleTopic && !careerReading && !isNatalSuggestion(suggestionQuestion)&&!directFact&&!foreignChartReference(question)) return { chart: null, queries: [] };
+  if (!reading && !asksAboutChart(question) && !money && !compatibility && !selectedRelationship && !styleTopic && !careerReading && !isNatalSuggestion(suggestionQuestion)&&!directFact&&!foreignChartReference(question)) return { chart: null, queries: [] };
   if (!profile?.birthUtc) return { chart: { subject:owner,missing: 'Данные рождения не заполнены в личном кабинете, натальная карта не рассчитана.' }, queries: [] };
   const natal = chartOf(profile);
   const chart = chartForPrompt(natal, now, { include: chartSectionsFor(question) });
   chart.subject=owner;
-  if((factAnswersEnabled() || relationship || careerReading || isNatalSuggestion(suggestionQuestion)) && profile.birthTime===null){
+  if((reading || directFact || factAnswersEnabled() || relationship || careerReading || isNatalSuggestion(suggestionQuestion)) && profile.birthTime===null){
     // Any of these positions can later be used by a general-reading fallback.
     const keys=Object.keys(natal.planets);
     if(keys.length){
       const instant=new Date(profile.birthUtc).getTime();
       const edges=[-1,1].map(day=>chartOf({...profile,birthUtc:new Date(instant+day*86400000).toISOString()}));
       chart.uncertainPositions=keys.filter(key=>new Set([natal,...edges].map(c=>c.planets[key]?.sign)).size>1);
+      if(directFact)chart.uncertainRetrograde=keys.filter(key=>new Set([natal,...edges].map(c=>c.planets[key]?.retrograde)).size>1);
       if(chart.uncertainPositions.includes('sun'))chart.solarSignUncertain=true;
     }
   }

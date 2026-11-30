@@ -1,4 +1,5 @@
-import {careerOptions} from './career-options.js';
+import {careerOptions,personalChoiceKind} from './career-options.js';
+import {comparativeReading} from './choice-reading.js';
 import {isColleagueNegotiation, isElaborationFollowUp, isExampleFollowUp, isMeaningClarification, wantsNoAstroTerms} from './chat-topics.js';
 import style from '../config/chat-explanation.json' with {type:'json'};
 import {POINT_NAMES} from './astro-chart.js';
@@ -375,6 +376,8 @@ export function conversationTopicAnswer(chart, question, length, history = []) {
   const turns = question.split('\nУточнение: ');
   const topic = turns[0];
   if (isColleagueNegotiation(topic)) return colleagueNegotiationAnswer(chart, question, length);
+  const choice = personalChoiceKind(topic);
+  if (choice) return workChartOwner(chart,question) || comparativeReading(chart,question,length,choice,history);
   const options = careerOptions(topic);
   if (options) return workChartOwner(chart, question) || careerComparisonAnswer(chart, question, length, options);
   return incomeConversationAnswer(chart, question, length) || everydayConversation(topic, turns.at(-1), length);

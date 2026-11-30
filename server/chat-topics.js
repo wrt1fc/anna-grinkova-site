@@ -1,5 +1,6 @@
 // Shared by routing, grounding and answer checks; everyday wording matters as much as astrology terms.
 import { humorDirection } from './chat-style.js';
+import {choiceFollowUp} from './career-options.js';
 const PARTNER_NOUN = String.raw`(?<!\p{L})(?:партн[её]р(?:а|ша|шу|ка|ку|ы|ов)?|мужчин[ауы]?|женщин[ауы]?|мужик(?:а|и)?|парень|парн(?:[яи]|ей)|девушк[ауи]|мужа?|жен[ау]|супруг[ау]?|спутни(?:ка?|ц[ау])\s+жизни)(?!\p{L})`;
 const PARTNER_WORD = new RegExp(PARTNER_NOUN, 'iu');
 const NONROMANTIC_ROLE = String.raw`(?:(?:по|для|в|на)\s+(?:(?:совместн|командн)\p{L}*\s+)?(?:бизнес|работ|компан|проект|танц|спорт|игр|должност|ваканси|команд)\p{L}*)`;
@@ -67,6 +68,7 @@ const DETAIL_NAMED = new RegExp(DETAIL_PREFIX + String.raw`\s+(?:про|о|об|
 export const isElaborationFollowUp=message=>DETAIL_FOLLOWUP.test(message);
 export const hasAnsweredTopic=history=>history.at(-1)?.role==='assistant' && history.some(turn=>turn.role==='user');
 export function requestsDetailedAnswer(message,history=[]){
+ if(hasAnsweredTopic(history)&&/^(?:а\s+)?(?:теперь\s+)?(?:объясни|расскажи|покажи)\s+(?:об\s+этом\s+)?(?:чуть\s+)?подробнее\s+на\s+примере(?!\p{L})/iu.test(message))return true;
  return isElaborationFollowUp(message) ? hasAnsweredTopic(history)
    : DETAIL_NAMED.test(message) || /^\s*(?:расскажи|объясни|разбери|опиши)\s+(?:чуть\s+)?подробн(?:ее|о)\s+\p{L}/iu.test(message);
 }
@@ -78,6 +80,10 @@ const LENGTH_PREFIX = new RegExp('^' + LENGTH_DIRECTIVE + String.raw`(?:\s*[:,�
 const LENGTH_SUFFIX = new RegExp(String.raw`^(?<topic>[\s\S]+?)[?.!,]\s*` + LENGTH_DIRECTIVE + String.raw`(?:,?\s+пожалуйста)?[?.!…]*$`, 'iu');
 function separateLengthInstruction(message) {
  if (isSimplificationRequest(message) || isElaborationFollowUp(message)) return null;
+ const standalone=/^\s*(?:(?:а|теперь|скажи|ответь|можно|пожалуйста)\s+)*(?:одним\s+(?:словом|предложением)|одной\s+фразой|в\s+одном\s+предложении)\s*[:,—]?\s+(?<topic>(?:как(?:ой|ая|ие|ую|им|ого|ов)?|кто|что|чем|где|когда|почему|назови|объясни|подскажи|скажи|стоит\s+ли|можно\s+ли)\s+.+)$/iu.exec(message);
+ if(standalone)return {message:standalone.groups.topic,length:'short'};
+ const longer=/^\s*(?:ответь\s+)?не\s+(?:одним\s+словом|коротко|кратко),?\s+а\s+подробно\s*[:—]\s*(.+)$/iu.exec(message);
+ if(longer)return {message:longer[1],length:'detailed'};
  const match = LENGTH_PREFIX.exec(message) ?? LENGTH_SUFFIX.exec(message);
  if (!match) return null;
  return {message:match.groups.topic.trim(), length:/^(?:подроб|разв)/iu.test(match.groups.style) ? 'detailed' : 'short'};
@@ -87,7 +93,7 @@ export function chatTurnFormat(message, history, preference) {
  if (humor) message = humor.message;
  const turn = separateLengthInstruction(message) ?? {
    message,
-   length: requestsDetailedAnswer(message,history) ? 'detailed' : isSimplificationRequest(message) ? 'short' : preference,
+   length: requestsDetailedAnswer(message,history) ? 'detailed' : isSimplificationRequest(message)||isBriefRevision(message) ? 'short' : preference,
  };
  return humor ? {...turn, tone:humor.tone} : turn;
 }
@@ -96,7 +102,9 @@ const UNSPECIFIED_FIT = /^\s*(?:(?:а|и|тогда)\s+)?что\s+мне\s+(?:п
 export const isColleagueNegotiation = question=>/^\s*(?:(?:а|и|ну)\s+)?как\s+(?:(?:мне|ему|ей|легче|лучше|проще|научиться)\s+){0,3}(?:договариваться|договориться|находить\s+общий\s+язык)\s+с\s+коллег(?:ами|ой)(?:\s+по\s+(?:(?:моей|его|е[её]|натальной)\s+)*карте)?[.?!…\s]*$/iu.test(question.split('\nУточнение: ')[0]);
 const COLLEAGUE_PHRASE = /^\s*(?:(?:а|и|ну)\s+)?(?:как\s+(?:это\s+)?(?:сказать|сформулировать)(?:\s+коллег[ае])?|что\s+сказать\s+коллег[ае]|подскажи\s+формулировку)[?!.…\s]*$/iu;
 const OPTION_FOLLOWUP = /^\s*(?:(?:а|и|ну)\s+)?(?:(?:что|какие\s+трудности|какие\s+сложности|чего)\s+[^?!.\n]{0,65}(?:в\s+каждой|в\s+обеих|у\s+каждого|в\s+обоих|в\s+каждом)(?:\s+из\s+этих)?(?:\s+(?:професси\p{L}*|вариант\p{L}*|направлени\p{L}*))?|какой\s+из\s+(?:этих\s+)?(?:вариантов|них)\s+(?:ближе|лучше))[\s?!.…]*$/iu;
-const dependentQuestion=message=>COLLEAGUE_PHRASE.test(message)||OPTION_FOLLOWUP.test(message)||DEPENDENT_QUESTION.test(message)||isMeaningClarification(message)||isElaborationFollowUp(message)||CHART_FOLLOWUP.test(message)||UNSPECIFIED_FIT.test(message);
+export const isBriefRevision=message=>!/(?<!\p{L})не\s+(?:одним|одной|в\s+одн)/iu.test(message)&&/(?<!\p{L})(?:одним\s+словом|одн(?:ой\s+фразой|им\s+предложением)|в\s+одн(?:ой\s+фразе|ом\s+предложении)|(?:два|три)\s+коротких\s+варианта)(?!\p{L})/iu.test(message);
+const revisionRequest=message=>/^\s*(?:(?:ну|и|а|теперь|можно|давай|дай|скажи|напиши|сформулируй|ответь|только|прямо|прям|это|один|вариант|ещ[её])\s+)*(?:одной\s+фразой|одним\s+(?:словом|предложением)|потеплее|помягче|покороче|фразу,\s*которую|(?:два|три)\s+коротких\s+варианта|объясни\s+подробнее\s+на\s+примере)(?!\p{L})/iu.test(message);
+const dependentQuestion=message=>revisionRequest(message)||COLLEAGUE_PHRASE.test(message)||OPTION_FOLLOWUP.test(message)||DEPENDENT_QUESTION.test(message)||isMeaningClarification(message)||isElaborationFollowUp(message)||CHART_FOLLOWUP.test(message)||UNSPECIFIED_FIT.test(message);
 export function repeatedSimplification(answer,message,history=[]){
  if(!isMeaningClarification(message)&&!isElaborationFollowUp(message))return false;
  const previous=[...history].reverse().find(row=>row.role==='assistant'&&typeof row.content==='string');
@@ -112,7 +120,7 @@ export function repeatedSimplification(answer,message,history=[]){
 export function groundingQuestion(message, history = []) {
   message = chatTurnFormat(message, history).message;
   const partnership = PARTNERSHIP_CHOICE.test(message);
-  if (!dependentQuestion(message) && !partnership) return message;
+  if (!dependentQuestion(message) && !partnership && !choiceFollowUp(message)) return message;
   if ((partnership || CHART_FOLLOWUP.test(message)) && !hasAnsweredTopic(history)) return message;
   let topic = null, scoped = null;
   for (const item of history) {
@@ -120,9 +128,9 @@ export function groundingQuestion(message, history = []) {
     const question = chatTurnFormat(item.content, []).message;
     if (APPLICATION_CLARIFICATION.test(question)) scoped = question;
     else if (PARTNERSHIP_CHOICE.test(question) && topic && isPartnerPreferenceQuestion(topic) && !APPLICATION_CLARIFICATION.test(scoped)) scoped = question;
-    else if (!dependentQuestion(question)) { topic = question; scoped = null; }
+    else if (!dependentQuestion(question) && !(topic&&choiceFollowUp(question,topic))) { topic = question; scoped = null; }
   }
-  if (!topic || COLLEAGUE_PHRASE.test(message) && !isColleagueNegotiation(topic) || partnership && (!isPartnerPreferenceQuestion(topic) || APPLICATION_CLARIFICATION.test(scoped))) return message;
+  if (!topic || (!dependentQuestion(message)&&!partnership&&!choiceFollowUp(message,topic)) || COLLEAGUE_PHRASE.test(message) && !isColleagueNegotiation(topic) || partnership && (!isPartnerPreferenceQuestion(topic) || APPLICATION_CLARIFICATION.test(scoped))) return message;
   const retainScope = scoped && !partnership && !APPLICATION_CLARIFICATION.test(message);
   return [topic, ...(retainScope ? [scoped] : []), message].join('\nУточнение: ');
 }
@@ -148,7 +156,7 @@ export function personalSolarSignQuestion(message) {
   const text = String(message);
   if(applicationClarification(text))return false;
   if (/асцендент|лунн\p{L}*\s+знак|знак\p{L}*\s+Лун/iu.test(text)) return false;
-  return /кто\s+я\s+по\s+гороскопу|под\s+каким\s+знаком\s+я\s+родил/iu.test(text)
+  return /кто\s+я\s+по\s+гороскопу|под\s+каким\s+знаком\s+я\s+родил|(?:^|[.!?]\s*(?:а\s+)?(?:кстати,\s*)?)какого\s+я\s+знака[.?!…\s]*$/iu.test(text)
     || /(?:знак\p{L}*\s+зодиак\p{L}*|солнечн\p{L}*\s+знак|знак\p{L}*\s+Солнц)/iu.test(text)
       && (hasPersonalReference(text) || /я\s+спрашиваю|назови\s+(?:только\s+)?(?:его|знак)/iu.test(text));
 }

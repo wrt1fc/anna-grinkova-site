@@ -48,10 +48,18 @@ function lifeQuestion(question) {
 
 // The caller supplies groundingQuestion(message, history), so dependent follow-ups
 // retain the original topic and a complete new question starts afresh.
+export const declinesPersonalChart = question => NO_PERSONAL_CHART.test(question);
+export const excludesNatalReading = question => declinesPersonalChart(question) || HYPOTHETICAL.test(question);
+export function explicitNatalApplication(question) {
+  if(excludesNatalReading(question) || /(?:карта|карте|карту)\s+(?:дня|таро|города|метро)/iu.test(question))return false;
+  return /(?:в|по)\s+(?:моей|его|е[её])\s+(?:натальной\s+)?карте(?!\p{L})|из\s+(?:моей|его|е[её])\s+(?:натальной\s+)?карты(?!\p{L})/iu.test(question)
+    || /(?:по\s+(?:натальной\s+)?карте(?!\p{L})|(?:на|в)\s+(?:натальной\s+)?карте\s+видно(?!\p{L}))/iu.test(question) && hasPersonalReference(lifeQuestion(question));
+}
 export function isGeneralAstrologyQuestion(question) {
   if(factAnswersEnabled()&&physicalInferenceQuestion(question))return true;
   if (personalSolarSignQuestion(question)) return false;
   if (NO_PERSONAL_CHART.test(question) && THEORY_TOPIC.test(question)) return true;
+  if (explicitNatalApplication(question)) return false;
   if(!HYPOTHETICAL.test(question)&&(foreignChartReference(question)||personalCareerComparison(question)))return false;
   if (PERSONAL_ASTRO.test(question) || PERSON_CHART.test(question) || PERSONAL_SITUATION.test(question)
     || isPersonalLifeApplication(lifeQuestion(question))
