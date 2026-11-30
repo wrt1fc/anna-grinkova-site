@@ -45,7 +45,8 @@ test('partner portraits handle ordinary word order, while hiring and business re
   for (const question of [
     'Какого партнёра мне лучше искать?', 'Мужчина какого характера мне подойдёт?',
     'Какой мне подходит тип мужчин?', 'Какой тип партнёра мне подходит?',
-    'Какой партнёр мне может подойти?', 'Какой мне нужен муж?', 'Какая мне нужна жена?',
+    'Какой партнёр мне может подойти?', 'Какой партнёр мне лучше всего подходит?',
+    'Какой мне нужен муж?', 'Какая мне нужна жена?',
   ]) {
     assert.equal(partnerReadingTurn(question), 'portrait', question);
     assert.ok(chartContext(profile, question).chart?.relationship?.requireOverview, question);

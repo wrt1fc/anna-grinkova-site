@@ -11,7 +11,7 @@ export const isRelationshipQuestion = message => !BUSINESS_PARTNER.test(message)
   || /отношени|любов|любви|влюб|партн[её]р|замуж|брак|мужчин|женщин|женить|женат|спутник[а-яё]* жизни|вторую половин|близост|довер|ревн|ссор|расстав|развод|одиноч|супруг|свидан|личн[а-яё]* жизн/iu.test(message));
 const WHICH_PARTNER = String.raw`(?:какой|какая|какого|какую|какие|каких)`;
 const FOR_WHOM = String.raw`(?:мне|ему|ей|нам|моей\s+\p{L}+|моему\s+\p{L}+)`;
-const FITS = String.raw`(?:(?:лучше|стоит|может|могут)\s+)?(?:нуж(?:ен|на|ны)|подойд[её]т|подойти|подход(?:ит|ят)|искать|выбрать)`;
+const FITS = String.raw`(?:(?:лучше(?:\s+всего)?|стоит|может|могут)\s+)?(?:нуж(?:ен|на|ны)|подойд[её]т|подойти|подход(?:ит|ят)|искать|выбрать)`;
 const PARTNER_TYPE = String.raw`(?:тип(?:аж)?\s+)?${PARTNER_NOUN}`;
 const PARTNER_PREFERENCE = new RegExp([
   String.raw`${WHICH_PARTNER}\s+(?:${FOR_WHOM}\s+)?${PARTNER_TYPE}\s+(?:${FOR_WHOM}\s+)?${FITS}`,
