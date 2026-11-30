@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chartContext } from '../server/chat-grounding.js';
 import { chatIntent } from '../server/chat-intent.js';
-import { asksForMeaning, groundingQuestion, isExampleFollowUp, isSimplificationRequest, partnerReadingTurn, requestsDetailedAnswer } from '../server/chat-topics.js';
+import { asksForMeaning, chatTurnFormat, groundingQuestion, isExampleFollowUp, isSimplificationRequest, partnerReadingTurn, requestsDetailedAnswer } from '../server/chat-topics.js';
 import { historyForQuestion } from '../server/local-chat.js';
 
 const positive = [
@@ -64,6 +64,23 @@ test('casual requests for detail, a simpler answer or an example retain the last
   }
   assert.equal(requestsDetailedAnswer('А можешь чуть подробнее?', []), false);
   assert.equal(requestsDetailedAnswer('А можешь чуть подробнее про мою работу?', []), true);
+});
+
+test('length directions preserve a named question and never become its next topic', () => {
+  for (const message of ['Коротко: кто мне подходит?', 'Ответь коротко кто мне подходит?', 'Кто мне подходит? Только коротко']) {
+    const turn = chatTurnFormat(message, [], 'detailed');
+    assert.equal(turn.length, 'short');
+    assert.equal(partnerReadingTurn(turn.message), 'portrait');
+    const history = [{role:'user', content:message}, {role:'assistant', content:'Ответ о партнёре.'}];
+    assert.equal(partnerReadingTurn('Кто мне подходит?', history), 'partnership');
+    for (const request of ['Ответь коротко, пожалуйста', 'Только покороче', 'А можешь сказать проще?']) {
+      assert.deepEqual(chatTurnFormat(request, history, 'detailed'), {message:request, length:'short'});
+      assert.match(groundingQuestion(request, history), /^Кто мне подходит\??\nУточнение:/iu);
+    }
+    assert.equal(chatTurnFormat('Ответь развёрнуто', history, 'short').length, 'detailed');
+    assert.equal(chatTurnFormat('Расскажи подробнее, пожалуйста', history, 'short').message, 'Расскажи подробнее, пожалуйста');
+  }
+  assert.equal(chatTurnFormat('Почему он отвечает коротко?', [], 'detailed').length, 'detailed');
 });
 
 test('a jealousy question is not turned into another ideal-partner overview',()=>{

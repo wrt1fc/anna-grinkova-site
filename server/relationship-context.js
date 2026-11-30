@@ -117,6 +117,10 @@ export function partnerConversationAnswer(chart, length, style, previous = '') {
   const opening = `${chart.subject?.kind === 'selected' ? 'Этому человеку' : 'Тебе'} может быть хорошо с тем, кто ${PARTNER_BEHAVIOUR[sign]}.`;
   if (style === 'example') return `${sceneFor(sign)} Вот как это может выглядеть между двоими.`;
   if (style === 'plain') return `Это видно по поступкам. Например, человек ${PARTNER_BEHAVIOUR[sign]}. Такая мелочь может многое значить в паре.`;
+  if (length === 'short') {
+    const pointInChart = seventh ? `7-й дом в ${SIGN_PREPOSITIONAL[sign]}` : placement(point);
+    return `${opening} В карте на это указывает ${pointInChart}.`;
+  }
   const basis = seventh ? `В карте 7-й дом в ${SIGN_PREPOSITIONAL[sign]} — по нему смотрят, что притягивает в партнёре.`
     : `В карте ${placement(point)}. Это одна из подсказок о том, что привлекает в человеке.`;
   if (length !== 'detailed') return `${opening} ${basis}`;
@@ -155,6 +159,7 @@ export function relationshipStyleAnswer(chart, topic, message, length, { explain
   const perspective = selected ? 'Человеку из выбранного профиля' : 'Тебе';
   const opening = topic === 'care' ? `Один из способов показать заботу — ${CARE_EXAMPLES[sign]}.`
     : `${perspective} может быть особенно хорошо рядом с тем, кто ${PARTNER_BEHAVIOUR[sign]}.`;
+  if (length === 'short') return `${opening} В карте на это указывает ${placement(point)}.`;
   let text = topic === 'care'
     ? `${opening} В карте ${placement(point)} — отсюда эта деталь про ${point.key === 'moon' ? 'поддержку в повседневных мелочах' : 'то, как выражается симпатия'}.`
     : `${opening} В карте ${placement(point)}. В этой трактовке важны ${QUALITIES[sign]}.`;

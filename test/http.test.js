@@ -570,7 +570,12 @@ test('chat passes the chosen answer length and rejects unknown ones', async () =
   const seen = [];
   await fixture(async ({ store, request }) => {
     const cookie = await signIn(store, request);
-    assert.equal((await request('/api/chat', 'POST', { message: 'Вопрос', length: 'huge' }, cookie)).response.status, 400);
+    const user = await store.findUserByEmail('chat@example.com');
+    const before = (await store.welcomeBonus(user.id)).remainingQuestions;
+    for (const length of ['huge', ['short'], {toString: 'short'}, null]) {
+      assert.equal((await request('/api/chat', 'POST', { message: 'Вопрос', length }, cookie)).response.status, 400);
+    }
+    assert.equal((await store.welcomeBonus(user.id)).remainingQuestions, before);
     const first = await request('/api/chat', 'POST', { message: 'Вопрос' }, cookie);
     await request('/api/chat', 'POST', { message: 'Вопрос', length: 'detailed' }, cookie);
     const expanded = await request('/api/chat', 'POST', { message: 'Расскажи подробнее.', length: 'short', history: [
@@ -580,6 +585,37 @@ test('chat passes the chosen answer length and rejects unknown ones', async () =
     assert.equal(expanded.response.status, 200);
     assert.deepEqual(seen, ['medium', 'detailed', 'detailed']);
   }, { chatWriter: { async answer(input) { seen.push(input.length); return { answer: 'Ответ по проверенному контексту.' }; } } });
+});
+
+test('a format request overrides the preference for one reply and keeps the signed topic', async () => {
+  const chatWriter = createLocalChat({ model: 'fixture', fetchImpl: async () => assert.fail('These career and partner questions have calculated replies') });
+  await fixture(async ({store, request}) => {
+    const cookie = await signIn(store, request);
+    const user = await store.findUserByEmail('chat@example.com');
+    await store.setPlan(user.id, 'individual');
+    await request('/api/profile', 'PUT', {birthDate:'2002-10-09', birthTime:'04:02', birthCityId:524901}, cookie);
+    const history = [];
+    async function ask(message, length) {
+      const {response, data} = await request('/api/chat', 'POST', {message, length, history:history.slice(-6)}, cookie);
+      assert.equal(response.status, 200, message);
+      assert.equal(data.context.basis, 'natal', message);
+      history.push({role:'user', content:message}, {role:'assistant', content:data.answer, signature:data.signature});
+      return data;
+    }
+    const normal = await ask('Какая работа мне подходит?', 'medium');
+    const brief = await ask('А можно покороче?', 'detailed');
+    assert.equal(brief.length, 'short');
+    assert.ok(brief.answer.length < normal.answer.length);
+    const longer = await ask('Расскажи подробнее', 'short');
+    assert.equal(longer.length, 'detailed');
+    assert.match(longer.answer, /обычный вторник/u);
+    const switched = await ask('Ответь коротко: кто мне подходит?', 'detailed');
+    assert.equal(switched.length, 'short');
+    assert.match(switched.answer, /7-й дом в Рыбах/u);
+    const next = await ask('Какая работа мне подходит?', 'detailed');
+    assert.equal(next.length, 'detailed');
+    assert.ok(next.answer.length > normal.answer.length);
+  }, {chatWriter});
 });
 
 test('a database failure before the answer frees the chat slot for the next request', async () => {

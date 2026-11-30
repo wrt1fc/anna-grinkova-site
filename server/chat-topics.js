@@ -48,7 +48,7 @@ const APPLICATION_CLARIFICATION=/^\s*(?:а\s+)?как\s+это\s+проявля�
 export function applicationClarification(question){
  return String(question).split('\nУточнение: ').reverse().map(part=>APPLICATION_CLARIFICATION.exec(part)?.[1]).find(Boolean)??null;
 }
-export const isSimplificationRequest=message=>/^\s*(?:(?:а|и|ну)\s+)?(?:если\s+)?(?:(?:объясни(?:ть)?|скажи|расскажи|можно|можешь(?:\s+(?:объяснить|сказать|рассказать))?)\s+(?:это\s+)?)?(?:(?:совсем|чуть|немного|ещ[её])\s+)?(?:проще|попроще|по[-\s]простому|простыми\s+словами|обычными\s+словами|без\s+(?:терминов|сложных\s+слов)|короче)(?:\s*,?\s*без\s+(?:планет|знаков|домов|терминов)(?:\s*(?:,|и)\s*(?:планет|знаков|домов|терминов))*)?(?:\s*,?\s*пожалуйста)?[.!?…]*\s*$/iu.test(message);
+export const isSimplificationRequest=message=>/^\s*(?:(?:а|и|ну)\s+)?(?:если\s+)?(?:(?:объясни(?:ть)?|скажи|расскажи|ответь|можно|можешь(?:\s+(?:объяснить|сказать|рассказать|ответить))?)\s+(?:это\s+)?)?(?:(?:только|совсем|чуть|немного|ещ[её])\s+)?(?:проще|попроще|по[-\s]простому|простыми\s+словами|обычными\s+словами|без\s+(?:терминов|сложных\s+слов)|(?:по)?короче|коротко|кратко|в\s+двух\s+словах)(?:\s*,?\s*без\s+(?:планет|знаков|домов|терминов)(?:\s*(?:,|и)\s*(?:планет|знаков|домов|терминов))*)?(?:\s*,?\s*пожалуйста)?[.!?…]*\s*$/iu.test(message);
 export const wantsNoAstroTerms=message=>/по[-\s]простому|обычными\s+словами|без\s+(?:астрологическ\p{L}*\s+)?(?:терминов|сложных\s+слов|домов|планет|знаков|названий\s+(?:планет|знаков))|не\s+(?:называй|используй|упоминай)[^.!?]{0,30}(?:термин|названи\p{L}*\s+планет|планет|знак|дома|домов)/iu.test(message);
 const ON_AN_EXAMPLE = /^(?:(?:объясни|поясни|покажи|можно|если|можешь(?:\s+(?:объяснить|пояснить|показать))?)\s+(?:это\s+)?)?на\s+(?:(?:простом|конкретном|обычном|бытовом)\s+)?примере$/iu;
 const GIVE_AN_EXAMPLE = /^(?:(?:дай|приведи|покажи|можно|можешь\s+привести)\s+)?(?:(?:простой|конкретный|обычный|бытовой)\s+)?пример$/iu;
@@ -60,7 +60,7 @@ export function isExampleFollowUp(message) {
 export const asksForMeaning=message=>isExampleFollowUp(message)||/^\s*(?:(?:а|и|ну)\s+)?(?:что\s+это\s+(?:значит|зачит|хначит|означает)|что\s+имеется\s+в\s+виду|как\s+это\s+понять|объясни(?:\s+это)?|как\s+это\s+выглядит\s+на\s+практике)(?:\s+простыми\s+словами)?[.!?…]*\s*$/iu.test(message);
 export const isNatalOverview=message=>/^\s*что\s+(?:самое\s+)?(?:главное|важное)\s+в\s+моей\s+(?:натальной\s+)?карте[.!?…]*\s*$/iu.test(message);
 export const asksForStrengths=message=>/^\s*какие\s+(?:у\s+меня\s+)?(?:мои\s+)?сильные\s+стороны(?:\s+у\s+меня)?(?:\s+по\s+(?:моей\s+)?(?:натальной\s+)?карте)?[.!?…]*\s*$/iu.test(message);
-const DETAIL_PREFIX = String.raw`^\s*(?:(?:а|и|ну|тогда)\s+)?(?:(?:расскажи|объясни|разбери|опиши|можно|можешь(?:\s+(?:рассказать|объяснить|разобрать))?)\s+)?(?:об\s+этом\s+)?(?:(?:чуть|немного|ещ[её])\s+)?(?:подробн(?:ее|о)|поподробнее|детальнее)`;
+const DETAIL_PREFIX = String.raw`^\s*(?:(?:а|и|ну|тогда)\s+)?(?:(?:расскажи|ответь|объясни|разбери|опиши|можно|можешь(?:\s+(?:рассказать|ответить|объяснить|разобрать))?)\s+)?(?:об\s+этом\s+)?(?:(?:чуть|немного|ещ[её])\s+)?(?:подробн(?:ее|о)|поподробнее|детальнее|разв[её]рнуто)`;
 const DETAIL_FOLLOWUP = new RegExp(DETAIL_PREFIX + String.raw`(?:\s+об\s+этом)?(?:\s*,?\s*пожалуйста)?[.!?…]*\s*$`, 'iu');
 const DETAIL_NAMED = new RegExp(DETAIL_PREFIX + String.raw`\s+(?:про|о|об|как|почему|что)\s+\p{L}`, 'iu');
 export const isElaborationFollowUp=message=>DETAIL_FOLLOWUP.test(message);
@@ -68,6 +68,24 @@ export const hasAnsweredTopic=history=>history.at(-1)?.role==='assistant' && his
 export function requestsDetailedAnswer(message,history=[]){
  return isElaborationFollowUp(message) ? hasAnsweredTopic(history)
    : DETAIL_NAMED.test(message) || /^\s*(?:расскажи|объясни|разбери|опиши)\s+(?:чуть\s+)?подробн(?:ее|о)\s+\p{L}/iu.test(message);
+}
+// Separate an explicit delivery instruction from a named question so that
+// «Ответь коротко: кто мне подходит?» still routes as the same partner question.
+const LENGTH_WORDS = String.raw`(?<style>коротко|кратко|покороче|в\s+двух\s+словах|подробно|подробнее|разв[её]рнуто)`;
+const LENGTH_DIRECTIVE = String.raw`(?:(?:ответь|объясни|расскажи|скажи)\s+)?(?:только\s+)?` + LENGTH_WORDS;
+const LENGTH_PREFIX = new RegExp('^' + LENGTH_DIRECTIVE + String.raw`(?:\s*[:,—]\s*|\s+(?=(?:кто|что|как(?:ая|ую|ие|их|им(?:и)?|о[йем]|ого|ому)?|почему|где|когда|зачем|чем)\s))(?<topic>\p{L}[\s\S]*)$`, 'iu');
+const LENGTH_SUFFIX = new RegExp(String.raw`^(?<topic>[\s\S]+?)[?.!,]\s*` + LENGTH_DIRECTIVE + String.raw`(?:,?\s+пожалуйста)?[?.!…]*$`, 'iu');
+function separateLengthInstruction(message) {
+ if (isSimplificationRequest(message) || isElaborationFollowUp(message)) return null;
+ const match = LENGTH_PREFIX.exec(message) ?? LENGTH_SUFFIX.exec(message);
+ if (!match) return null;
+ return {message:match.groups.topic.trim(), length:/^(?:подроб|разв)/iu.test(match.groups.style) ? 'detailed' : 'short'};
+}
+export function chatTurnFormat(message, history, preference) {
+ return separateLengthInstruction(message) ?? {
+   message,
+   length: requestsDetailedAnswer(message,history) ? 'detailed' : isSimplificationRequest(message) ? 'short' : preference,
+ };
 }
 export const isMeaningClarification=message=>isSimplificationRequest(message)||asksForMeaning(message);
 const UNSPECIFIED_FIT = /^\s*(?:(?:а|и|тогда)\s+)?что\s+мне\s+(?:подходит|подойд[её]т)[?!.…]*\s*$/iu;
@@ -85,13 +103,14 @@ export function repeatedSimplification(answer,message,history=[]){
  return a.size+b.size>0&&2*common/(a.size+b.size)>=0.9;
 }
 export function groundingQuestion(message, history = []) {
+  message = separateLengthInstruction(message)?.message ?? message;
   const partnership = PARTNERSHIP_CHOICE.test(message);
   if (!dependentQuestion(message) && !partnership) return message;
   if ((partnership || CHART_FOLLOWUP.test(message)) && !hasAnsweredTopic(history)) return message;
   let topic = null, scoped = null;
   for (const item of history) {
     if(item.role!=='user'||typeof item.content!=='string')continue;
-    const question = item.content;
+    const question = separateLengthInstruction(item.content)?.message ?? item.content;
     if (APPLICATION_CLARIFICATION.test(question)) scoped = question;
     else if (PARTNERSHIP_CHOICE.test(question) && topic && isPartnerPreferenceQuestion(topic) && !APPLICATION_CLARIFICATION.test(scoped)) scoped = question;
     else if (!dependentQuestion(question)) { topic = question; scoped = null; }

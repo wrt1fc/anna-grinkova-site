@@ -12,7 +12,7 @@ import { asksAboutCompatibility, chartContext, findMaterials } from '../chat-gro
 import { clientAddress } from '../traffic.js';
 import { fallbackReading, wrongCard } from '../tarot-guard.js';
 import { chatSuggestions } from '../chat-suggestions.js';
-import { groundingQuestion, requestsDetailedAnswer } from '../chat-topics.js';
+import { groundingQuestion, chatTurnFormat } from '../chat-topics.js';
 
 const MAX_MESSAGE_CHARS = 600;
 // Seeds the personal tarot card for a partner/family profile apart from any account id.
@@ -39,7 +39,7 @@ function invalidChatBody(body) {
       || (item.signature !== undefined && typeof item.signature !== 'string'))
     || history.reduce((sum, item) => sum + (typeof item?.content === 'string' ? item.content.length : 0), 0) > MAX_HISTORY_CHARS
     || !Number.isInteger(draw) || draw < 0 || draw > 4
-    || (body.length !== undefined && !Object.hasOwn(ANSWER_LENGTHS, body.length))
+    || (body.length !== undefined && (typeof body.length !== 'string' || !Object.hasOwn(ANSWER_LENGTHS, body.length)))
     || (body.tone !== undefined && body.tone !== 'normal' && !CHAT_TONES.includes(body.tone))
     || (body.profileId !== undefined && body.profileId !== null && !(Number.isSafeInteger(body.profileId) && body.profileId > 0));
 }
@@ -201,8 +201,8 @@ export function createChatRoutes({ store, chatWriter, chatLimiter, chatGate, his
 
     const message = body.message.trim();
     const history = tarot ? [] : historySigner.trusted(body.history ?? []);
-    const topicMessage = groundingQuestion(message, history);
-    const length = tarot ? 'medium' : requestsDetailedAnswer(message, history) ? 'detailed' : body.length ?? DEFAULT_ANSWER_LENGTH;
+    const turn = tarot ? { message, length: 'medium' } : chatTurnFormat(message, history, body.length ?? DEFAULT_ANSWER_LENGTH);
+    const topicMessage = groundingQuestion(turn.message, history);
     const draw = body.draw ?? 0;
     // Any failure while preparing the prompt frees the slot and gives the message back.
     let context, astro, materials, card;
@@ -220,9 +220,9 @@ export function createChatRoutes({ store, chatWriter, chatLimiter, chatGate, his
           : general;
         context = chatForecastContext(forecast, chart.subject);
         const pair = compatibilityPair(chart, topicMessage);
-        astro = chartContext(pair.primary, message, new Date(), { partner: pair.partner, history, subject:pair.primary===chart.own?null:chart.subject });
+        astro = chartContext(pair.primary, turn.message, new Date(), { partner: pair.partner, history, subject:pair.primary===chart.own?null:chart.subject });
         // Only the text goes to the model; file names and scores stay on the server.
-        materials = findMaterials(knowledge, message, astro.queries);
+        materials = findMaterials(knowledge, turn.message, astro.queries);
       }
     } catch (error) {
       release();
@@ -267,10 +267,10 @@ export function createChatRoutes({ store, chatWriter, chatLimiter, chatGate, his
       return streaming ? (send('done', payload), res.end()) : json(res, 200, payload);
     };
     try {
-      const generate = (extra = {}) => chatWriter.answer({ message, history,
+      const generate = (extra = {}) => chatWriter.answer({ message:turn.message, history,
         forecast: tarot ? context : forecastForQuestion(context, topicMessage),
         visitorName: user.displayName || null, visitorGender: chart.visitorGender ?? null, chart: astro.chart, ...(tarot ? { mode: TAROT_MODE } : {}),
-        length, ...(!tarot && CHAT_TONES.includes(body.tone) ? { tone: body.tone } : {}), materials, signal: abort.signal, onDelta, ...extra });
+        length:turn.length, ...(!tarot && CHAT_TONES.includes(body.tone) ? { tone: body.tone } : {}), materials, signal: abort.signal, onDelta, ...extra });
       let reply = await generate();
       if (tarot && wrongCard(reply.answer, card)) {
         // The model wrote about another card: one more try, then a calculated reading of the card the person was shown.

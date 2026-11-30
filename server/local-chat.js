@@ -23,7 +23,7 @@ import { extractLearningSignal, learningSignalDiagnostics, LEARNING_SIGNAL, LEAR
 import {explanationGuidance, incompleteMoneyExplanation, calculatedMoneyExplanation, wrongMoneyRulerClaim, practicalIntentAnswer, intentAnswerProblem} from './chat-explanation.js';
 import {focusedChart} from './chat-chart-focus.js';
 import {chartRecords,recordAnswerProblem,anchorRecordReply} from './chart-records.js';
-import {personalSolarSignQuestion,isMeaningClarification,isExampleFollowUp,isSimplificationRequest,repeatedSimplification,wantsNoAstroTerms,asksForMeaning,isNatalOverview,asksForStrengths,isElaborationFollowUp,hasAnsweredTopic,requestsDetailedAnswer} from './chat-topics.js';
+import {personalSolarSignQuestion,isMeaningClarification,isExampleFollowUp,isSimplificationRequest,repeatedSimplification,wantsNoAstroTerms,asksForMeaning,isNatalOverview,asksForStrengths,isElaborationFollowUp,hasAnsweredTopic,requestsDetailedAnswer,chatTurnFormat} from './chat-topics.js';
 import {isClearlyOffTopic, incomeRulerExplanation, chatIntent, careerReadingKind, standardCareerQuestion, requestedStepCount} from './chat-intent.js';
 import {factAnswersEnabled,calculatedFactAnswer,physicalInferenceQuestion,physicalInferenceAnswer} from './chat-fact-answers.js';
 import {basicFactExplanation} from './basic-fact-explanation.js';
@@ -239,8 +239,8 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
   const signalProtocol=learningSignals||process.env.CHAT_MODEL_PROTOCOL==='19';
   return {
     async answer({ message, history, forecast, visitorName = null, visitorGender = null, signal, length = DEFAULT_ANSWER_LENGTH, materials = [], chart = null, mode = null, tone = null, onDelta = null, temperature = 0.25, qualityRetry = false, styleRetry = false, factRetry = false, factCorrection = '', explanationRetry = false, lengthRetry = false }) {
+      if (mode !== TAROT_MODE) ({ message, length } = chatTurnFormat(message, history, length));
       const expand = mode !== TAROT_MODE && requestsDetailedAnswer(message,history);
-      if (expand) length='detailed';
       const size = answerSize(mode, length);
       if (!size) throw new Error('Unknown answer length');
       const question = groundingQuestion(message, history);
@@ -349,7 +349,7 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
             if (text) return publishContext(text, 'partner-conversation');
           }
         }
-        if(explainMeaning&&!history.some(turn=>turn.role==='assistant'))return publishContext('Какую мысль нужно пояснить? Пришли фразу, и я объясню её простыми словами.','meaning-needs-context');
+        if((explainMeaning||isSimplificationRequest(message))&&!history.some(turn=>turn.role==='assistant'))return publishContext('Какую мысль нужно пояснить? Пришли фразу, и я объясню её простыми словами.','meaning-needs-context');
         if(isElaborationFollowUp(message)&&!hasAnsweredTopic(history))return publishContext('О чём рассказать подробнее? Напиши тему или пришли фразу, которую хочется разобрать.','detail-needs-context');
         if(career) {
           const ownerReply = readingOwnerClarification(question, chartSubject(chart?.subject ?? forecast?.subject), 'career');

@@ -18,6 +18,7 @@ function harness() {
   const requests = [], storage = new Map();
   const app = { me: { user: { id: 1 } }, go() {} };
   const context = vm.createContext({ $, app, node: (_tag, _cls, text = '') => Object.assign(element(), { textContent: text, className: _cls }),
+    document: { querySelectorAll: () => [] },
     api: (path, options) => new Promise((resolve, reject) => requests.push({ path, options, resolve, reject })),
     readEvents: async function* () {}, planLine: () => '', visitorName: () => 'Я',
     bindIdeas(_context, select) { context.selectIdea = select; }, refreshIdeas() {}, resetIdeas() {}, setIdeasBusy() {}, activeIdeaDraw: () => null,
@@ -268,4 +269,28 @@ for (const [label, owner] of [['guest', null], ['failed API', 1]]) test(`${label
     questions[0].handlers.click();
     assert.equal(h.selected.at(-1), firstQuestion);
   }
+});
+
+test('the composer restores reply length and sends the current choice with each message', async () => {
+  const h = harness();
+  const radios = ['short', 'medium', 'detailed'].map((value) => Object.assign(h.$(`#radio-${value}`), { value }));
+  h.context.document.querySelectorAll = (selector) => selector === '#chat-reply-length input' ? radios : [];
+  h.context.$ = (selector) => selector === '#chat-reply-length input:checked'
+    ? radios.find((radio) => radio.checked) : h.$(selector);
+  const lengths = [];
+  h.context.fetch = async (_url, options) => {
+    lengths.push(JSON.parse(options.body).length);
+    return { headers: { get: () => 'text/event-stream' } };
+  };
+  h.context.readEvents = async function* () { yield { event: 'done', data: { answer: 'Ответ' } }; };
+  h.storage.set('fortuna-chat-reply-length', 'short');
+  h.chat.bindChat();
+  assert.ok(radios[0].checked);
+  await h.chat.send('Первый вопрос');
+  radios[0].checked = false;
+  radios[2].checked = true;
+  radios[2].handlers.change();
+  assert.equal(h.storage.get('fortuna-chat-reply-length'), 'detailed');
+  await h.chat.send('Следующий вопрос');
+  assert.deepEqual(lengths, ['short', 'detailed']);
 });

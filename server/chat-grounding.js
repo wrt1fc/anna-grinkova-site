@@ -42,7 +42,8 @@ export function chartContext(profile, message, now = new Date(), { partner = nul
   if (!directFact&&isGeneralAstrologyQuestion(question)) return { chart: null, queries: [] };
   // groundingQuestion appends this suffix only for a dependent follow-up. Match the
   // complete original editorial question, never arbitrary words inside a new message.
-  const suggestionQuestion = question !== message ? question.slice(0, question.lastIndexOf('\nУточнение: ')) : question;
+  const followUp = question.lastIndexOf('\nУточнение: ');
+  const suggestionQuestion = followUp === -1 ? question : question.slice(0, followUp);
   const money = asksAboutMoney(question);
   const scope=applicationClarification(question);
   const compatibility = (!scope||scope==='отношениях')&&asksAboutCompatibility(question);

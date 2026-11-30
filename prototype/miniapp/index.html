@@ -18,7 +18,7 @@
   <meta property="og:url" content="__PUBLIC_URL__/" />
   <meta property="og:image" content="__PUBLIC_URL__/assets/app/og-image.jpg" />
   <link rel="stylesheet" href="/assets/fonts/fonts.css" />
-  <link rel="stylesheet" href="/miniapp/miniapp.css?v=19" />
+  <link rel="stylesheet" href="/miniapp/miniapp.css?v=20" />
   <link rel="stylesheet" href="/miniapp/miniapp-desktop.css?v=6" />
   <link rel="stylesheet" href="/miniapp/fortuna-home.css?v=9" />
   <link rel="stylesheet" href="/miniapp/card-day.css?v=2" />
@@ -328,9 +328,19 @@
         <button class="btn btn-line" type="button" id="chat-intro">Знакомство · первые вопросы бесплатно</button>
       </div>
       <form class="composer" id="composer">
-        <label class="visually-hidden" for="chat-input">Твой вопрос</label>
-        <textarea id="chat-input" rows="1" maxlength="600" placeholder="Напиши свой вопрос…"></textarea>
-        <button class="send" type="submit" aria-label="Отправить"><img src="/miniapp/assets/icons-3d/send.webp" alt="" width="20" height="20" /></button>
+        <div class="reply-length" id="chat-reply-length" role="radiogroup" aria-labelledby="reply-length-label">
+          <span id="reply-length-label">Длина ответа</span>
+          <div class="reply-length-options">
+            <label><input type="radio" name="reply-length" value="short" /><span>Покороче</span></label>
+            <label><input type="radio" name="reply-length" value="medium" checked /><span>Как обычно</span></label>
+            <label><input type="radio" name="reply-length" value="detailed" /><span>Подробнее</span></label>
+          </div>
+        </div>
+        <div class="composer-input">
+          <label class="visually-hidden" for="chat-input">Твой вопрос</label>
+          <textarea id="chat-input" rows="1" maxlength="600" placeholder="Напиши свой вопрос…"></textarea>
+          <button class="send" type="submit" aria-label="Отправить"><img src="/miniapp/assets/icons-3d/send.webp" alt="" width="20" height="20" /></button>
+        </div>
       </form>
       <p class="legal-line" id="chat-end">Ответы носят информационный характер и не заменяют консультацию специалиста.</p>
     </section>
@@ -458,6 +468,6 @@
 </div>
 <script src="/natal-wheel.js?v=3"></script>
 <script src="/pwa.js"></script>
-<script type="module" src="/miniapp/miniapp.js?v=23"></script>
+<script type="module" src="/miniapp/miniapp.js?v=24"></script>
 </body>
 </html>

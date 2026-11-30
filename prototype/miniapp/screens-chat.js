@@ -6,6 +6,7 @@ import { activeIdeaDraw, bindIdeas, refreshIdeas, resetIdeas, setIdeasBusy } fro
 
 const MAX_CHARS = 600;
 const HISTORY_ITEMS = 6;
+const REPLY_LENGTH_KEY = 'fortuna-chat-reply-length';
 // The prompt marker is scoped to the account; the setting itself lives on the server.
 const CONSENT_ASKED_KEY = 'fortuna-chat-consent-asked';
 let history = [];
@@ -271,7 +272,7 @@ async function send(text) {
   try {
     const response = await fetch('/api/chat', { method: 'POST', credentials: 'same-origin', signal: replyController.signal,
       headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-      body: JSON.stringify({ message, history: history.slice(-HISTORY_ITEMS), length: 'medium', tone: 'normal', profileId: personId,
+      body: JSON.stringify({ message, history: history.slice(-HISTORY_ITEMS), length: $('#chat-reply-length input:checked')?.value || 'medium', tone: 'normal', profileId: personId,
         draw: !personId ? activeIdeaDraw() ?? (app.dayCardContext?.date === new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow' }).format(new Date())
           ? app.dayCardContext.position : 0) : 0 }) });
     if (!sameContext(selected)) return;
@@ -378,6 +379,14 @@ export function prepareCardQuestion({ position, date, card }) {
 }
 
 export function bindChat() {
+  let savedLength;
+  try { savedLength = localStorage.getItem(REPLY_LENGTH_KEY); } catch { /* Use the default when storage is unavailable. */ }
+  for (const radio of document.querySelectorAll('#chat-reply-length input')) {
+    if (radio.value === savedLength) radio.checked = true;
+    radio.addEventListener('change', () => {
+      try { localStorage.setItem(REPLY_LENGTH_KEY, radio.value); } catch { /* The current choice still works in this tab. */ }
+    });
+  }
   $('#chat-ask').addEventListener('click', () => showComposer(true));
   bindIdeas(() => ({ owner: app.me?.user?.id, profileId: personId }), (question) => {
     if (busy) return;
