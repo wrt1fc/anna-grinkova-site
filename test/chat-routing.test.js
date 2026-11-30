@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chartContext } from '../server/chat-grounding.js';
-import { groundingQuestion } from '../server/chat-topics.js';
+import { groundingQuestion, partnerReadingTurn } from '../server/chat-topics.js';
 
 const positive = [
   'Что означает мой Сатурн?', 'Расскажи о моей Венере', 'Как проявляется моя Луна?', 'В чём мои сильные стороны?',
@@ -38,4 +38,24 @@ test('a jealousy question is not turned into another ideal-partner overview',()=
   const profile={birthUtc:'1990-05-15T09:30:00Z',birthTime:'12:30',birthLatitude:55.75,birthLongitude:37.62};
   assert.equal(chartContext(profile,'Почему я ревную?').chart.relationship.requireOverview,false);
   assert.equal(chartContext(profile,'Какой мужчина мне нужен?').chart.relationship.requireOverview,true);
+});
+
+test('partner portraits handle ordinary word order, while hiring and business requests keep their topic', () => {
+  const profile = { birthUtc:'2002-10-09T00:02:00Z', birthTime:'04:02', birthLatitude:55.75, birthLongitude:37.62 };
+  for (const question of [
+    'Какого партнёра мне лучше искать?', 'Мужчина какого характера мне подойдёт?',
+    'Какой мне подходит тип мужчин?', 'Какой тип партнёра мне подходит?',
+    'Какой партнёр мне может подойти?', 'Какой мне нужен муж?', 'Какая мне нужна жена?',
+  ]) {
+    assert.equal(partnerReadingTurn(question), 'portrait', question);
+    assert.ok(chartContext(profile, question).chart?.relationship?.requireOverview, question);
+  }
+  for (const question of [
+    'Какой мужчина мне нужен для работы?', 'Какого партнёра мне лучше искать для бизнеса?',
+    'Какой мне подходит тип мужчин для проекта?', 'Какой танцевальный партнёр мне подходит?',
+    'Мужчина какого характера мне подойдёт на должность бухгалтера?', 'Какой мне нужен муж на час?',
+  ]) {
+    assert.equal(partnerReadingTurn(question), null, question);
+    assert.equal(chartContext(profile, question).chart?.relationship, undefined, question);
+  }
 });

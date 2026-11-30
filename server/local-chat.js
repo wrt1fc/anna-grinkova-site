@@ -13,8 +13,8 @@ import { conversationalOpening, hasFormalAddress, hasInstructionEcho } from './c
 import {urgentHealthReply} from './urgent-health.js';
 import {financialDecisionReply} from './financial-safety.js';
 import { SAFE_FALLBACK_ANSWER } from './chat-safety.js';
-import { isRelationshipQuestion } from './chat-topics.js';
-import { groundedRelationshipAnswer, relationshipAnswerProblems } from './relationship-context.js';
+import { isRelationshipQuestion, partnerReadingTurn } from './chat-topics.js';
+import { groundedRelationshipAnswer, partnerOwnerClarification, relationshipAnswerProblems } from './relationship-context.js';
 import { groundedNatalAnswer, wrongCalculatedClaim, personalSolarSignAnswer, plainNatalAnswer, uncertainNatalAnswer, calculatedPointMeaning } from './chart-answer-check.js';
 import { groundingQuestion, applicationClarification } from './chat-topics.js';
 import { isGeneralAstrologyQuestion } from './chat-grounding-scope.js';
@@ -110,17 +110,23 @@ export function questionGuidance(message, chart, mode, history = []) {
   if (mode !== TAROT_MODE && asksForStrengths(message)) return '\nНазови конкретные сильные стороны в первом предложении: что у человека может хорошо получаться. Дай короткий пример из жизни, затем поясни по рассчитанной карте.';
   if (mode !== TAROT_MODE && isNatalOverview(message)) return '\nПервое предложение после приветствия должно быть понятным человеку, который не знает астрологии. Начни с одной возможной темы из жизни. Во втором предложении можно кратко назвать рассчитанный показатель, который её поясняет.';
   if (mode !== TAROT_MODE && isGeneralAstrologyQuestion(groundingQuestion(message, history))) return '\nЭто вопрос о понятии или способе расчёта. Сначала дай простое и точное объяснение термина и один короткий пример. Например, управитель знака — связанная с ним планета; управитель дома определяется по знаку на его куспиде. Не подменяй объяснение личным прогнозом. Приглашение к обучению интерфейс покажет отдельно после ответа: не выдумывай контакты, ссылки, цены, расписание и не вставляй рекламу в сам ответ.';
-  if (mode === TAROT_MODE || !isRelationshipQuestion(message)) return '';
+  if (mode === TAROT_MODE) return '';
+  const partnerTurn = partnerReadingTurn(message, history);
+  if (!partnerTurn && !isRelationshipQuestion(message)) return '';
   const direct = '\nДля текущего вопроса: отвечай об отношениях, без вступления «Смотри» и без отказа «я не могу предсказывать». Не обсуждай прежнюю карту дня и не отправляй на консультацию вместо ответа.';
   if (chart?.missing) return direct + ' Личных данных пока нет: коротко попроси добавить дату, время и город рождения в кабинете. Не перечисляй планеты. Затем задай один простой вопрос: человек сейчас в паре или хочет встретить партнёра?';
   if (chart?.partner) return direct + ' Это вопрос о паре: сравни карту человека из chart с картой партнёра из chart.partner по Луне, Венере, Марсу и стихиям. Без приговора паре и без обещаний исхода.';
   if (chart?.relationship) {
+    if (partnerTurn === 'partnership') return direct + ' Уточнение к предыдущему ответу: человека интересует именно партнёрство. Покажи, как двое делят решения или проявляют поддержку в быту. Назови рассчитанное положение Луны или Венеры в знаке и объясни связь с примером. Не повторяй портрет и заключительную оговорку. Бери только достоверные знаки, без uncertainPositions.';
     if (chart.relationship.requireOverview === false) return direct + ' Ответь именно на текущий вопрос, используя подходящие рассчитанные показатели chart.relationship и chart. Если вопрос о ревности, доверии или ссорах, объясни связь конкретного показателя с ситуацией и предложи один понятный шаг. Не превращай каждый такой ответ в портрет идеального партнёра или обязательное перечисление 7-го дома. Положения и аспекты не придумывай.';
     const r = chart.relationship, seventh = r.seventhHouse, ruler = seventh?.rulers[0];
     const anchor = seventh
-      ? `7-й дом — знак ${seventh.sign}. Основной управитель — ${ruler.name}, ${ruler.house}-й дом. Эти два конкретных показателя обязательно назови в первом абзаце: «У тебя 7-й дом в [рассчитанном знаке]. Его управитель [рассчитанная планета] в [рассчитанном доме]».`
-      : 'Точное время рождения не задано: прямо скажи об этом, не называй дома или управителя 7-го дома.';
-    return direct + ' chart.relationship — рассчитанные опоры именно этой карты. ' + anchor + ' Свяжи дом управителя с качествами и жизненными темами партнёра; добавь Венеру или Луну и существенный аспект из chart.relationship.aspects. Сначала конкретный показатель, затем его значение для человека. Не перечисляй альтернативы «если Венера в…»: данные уже рассчитаны. Совмести показатели в связный портрет без требования искать человека одного знака. Не обещай гражданство, дату встречи или исход отношений.';
+      ? `7-й дом — знак ${seventh.sign}. Основной управитель — ${ruler.name}, ${ruler.house}-й дом. Укажи знак 7-го дома, а в обычном или подробном ответе назови также его управителя и дом, в котором он стоит.`
+      : 'Точное время рождения не задано. Назови одно достоверное положение Венеры, Луны или Марса в знаке, исключи uncertainPositions и не указывай дома.';
+    const focus = partnerTurn === 'chart'
+      ? ' Теперь просят объяснить именно по карте. Покажи, из каких положений сложилась предыдущая мысль и какую новую деталь добавляет каждое. Не пересказывай прежний ответ.'
+      : ' Начни с портрета в обычных словах: что партнёр делает или говорит. Потом покажи, какие рассчитанные положения на это указывают.';
+    return direct + focus + ' ' + anchor + ' Объясни связь с повседневной жизнью. Не заканчивай стандартной оговоркой про выбор за человека или гарантии совместимости.';
   }
   if (chart) return direct + ' Выбери не больше двух показателей из chart и объясни, что они могут означать в обычной жизни. Без списка планет и без обещаний исхода.';
   return direct + ' Если вопрос о Луне и любви без слов «сегодня» или «транзит», объясни смысл натальной Луны: потребность в заботе, близости и безопасности. Не приписывай ежедневные перемены настроения движению Луны. Без личной карты не называй положения и аспекты человека.';
@@ -230,7 +236,12 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
       if (!size) throw new Error('Unknown answer length');
       const question = groundingQuestion(message, history);
       const explainMeaning = mode !== TAROT_MODE && asksForMeaning(message);
-      const relationshipProblem = text => relationshipAnswerProblems(text,chart,length,{requireOverview:!explainMeaning});
+      const partnerTopic = mode !== TAROT_MODE && !chart?.partner && !chart?.partnerMissing ? partnerReadingTurn(message,history) : null;
+      const partnerTurn = wantsNoAstroTerms(message) || explainMeaning ? null : partnerTopic;
+      const relationshipProblem = text => relationshipAnswerProblems(text,chart,length,{
+        requireOverview: !explainMeaning && !wantsNoAstroTerms(message) && partnerTurn !== 'partnership',
+        turn: partnerTurn, previous: history.at(-1)?.role === 'assistant' ? history.at(-1).content : '',
+      });
       const contractProblems=text=>{
         if(mode===TAROT_MODE)return [];
         const issues=answerContractProblems(text,{message,visitorGender,forecast,history});
@@ -248,6 +259,7 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
         return {answer,model:null,answerSource:'context',length,truncated:false,contextVersion:chatContext.version,learningSuggested:false,contextFiltered:true};
       };
       const topicFallback = () => {
+        if (partnerTurn && chart?.relationship && !chart.partner) return groundedRelationshipAnswer(chart,length,partnerTurn,history.at(-1)?.content);
         if (explainMeaning) return practicalIntentAnswer(chart,question,length) ?? plainLanguageFallback(chart,question,length);
         if (mode!==TAROT_MODE && isNatalOverview(message) && chart?.calculated && !chart.partner) {
           const opening = calculatedPointMeaning(chart,'sun') ?? 'Начни с того, что помогает тебе чувствовать себя собой в обычной жизни.';
@@ -294,6 +306,15 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
       if(mode!==TAROT_MODE){
         const fixed=foreignChartClarification(question,forecast,chart)??knownServiceReply(question)??unsupportedStrategyReply(question,chart,materials,history)??relationshipTimingReply(question)??uncertainNatalAnswer(chart,question);
         if(fixed)return publishContext(fixed,'context-contract');
+        if (partnerTopic || chart?.relationship?.requireOverview && !chart.partner && !chart.partnerMissing) {
+          const owner = chartSubject(chart?.subject ?? forecast?.subject);
+          const ownerReply = partnerOwnerClarification(question, owner);
+          if (ownerReply) return publishContext(ownerReply, 'partner-chart-owner');
+          if (!chart || chart.missing) return publishContext('Чтобы посмотреть, какой партнёр может подойти по карте, добавь дату и город рождения в профиле. Если знаешь время рождения, укажи и его — тогда можно будет разобрать ещё и дом партнёрства.', 'partner-birth-data');
+          if (chart.relationship && !chart.relationship.seventhHouse && chart.relationship.needs.every(p => chart.uncertainPositions?.includes(p.key))) {
+            return publishContext('Для этого разбора нужно уточнить время рождения в профиле. В течение суток меняются знаки планет, по которым здесь можно описать отношения.', 'partner-birth-time');
+          }
+        }
         if(explainMeaning&&!history.some(turn=>turn.role==='assistant'))return publishContext('Какую мысль нужно пояснить? Пришли фразу, и я объясню её простыми словами.','meaning-needs-context');
         if(isElaborationFollowUp(message)&&!hasAnsweredTopic(history))return publishContext('О чём рассказать подробнее? Напиши тему или пришли фразу, которую хочется разобрать.','detail-needs-context');
         if(!forecast?.subject&&!chart?.partner&&!chart?.partnerMissing&&chart?.subject?.kind!=='selected'){
@@ -353,7 +374,9 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
             + (lengthRetry ? '\nПредыдущий ответ слишком краток для подробного режима. Раскрой тему в 5–8 содержательных предложениях: объяснение, пример и вывод, не меньше 400 символов. Не повторяй мысли и не добавляй неизвестных фактов.' : '')
             + (styleRetry ? '\nИсправь обращение: только «ты», «тебе», «твой» и глаголы в единственном числе. Сохрани смысл и факты. Разговорный тон, без официальных приветствий и без цитирования этих правил.' : '') + (qualityRetry
             ? '\nПовторная проверка ответа: не повторяй предложения. Положения планет в поле chart — уже рассчитанные факты; не исправляй их и не добавляй другие положения. Не меняй номера домов и знаки ASC/MC. Не добавляй аспектов, которых нет в chart.aspects; лучше объясни одно рассчитанное положение без аспекта. ' + (chart?.relationship
-              ? 'Обязательно опирайся на рассчитанные 7-й дом, его основного управителя и Венеру или Луну. Назови реальные положения и свяжи их с качествами партнёра. Если точного времени нет, домов не называй.'
+              ? partnerTurn === 'partnership'
+                ? 'Приведи новое бытовое проявление партнёрства. Обоснуй его стабильным знаком Луны или Венеры из расчёта, без оговорки и повторения портрета.'
+                : 'Опирайся на рассчитанный 7-й дом и его основного управителя. Свяжи реальные положения с поступками в паре. Если точного времени нет, возьми только стабильное положение планеты в знаке и не называй дома.'
               : 'Возьми одно положение из chart и объясни его простыми словами.')
             : ''),
           prompt: chatPrompt({ message, history: mode === TAROT_MODE ? history : historyForQuestion(history, message), forecast, visitorName, visitorGender, length, materials, chart, mode, tone }),

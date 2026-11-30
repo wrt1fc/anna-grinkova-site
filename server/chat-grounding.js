@@ -46,12 +46,16 @@ export function chartContext(profile, message, now = new Date(), { partner = nul
   const money = asksAboutMoney(question);
   const scope=applicationClarification(question);
   const compatibility = (!scope||scope==='отношениях')&&asksAboutCompatibility(question);
-  if (!asksAboutChart(question) && !money && !compatibility && !isNatalSuggestion(suggestionQuestion)&&!directFact&&!foreignChartReference(question)) return { chart: null, queries: [] };
-  if (!profile?.birthUtc) return { chart: { subject:chartSubject(subject),missing: 'Данные рождения не заполнены в личном кабинете, натальная карта не рассчитана.' }, queries: [] };
+  const owner = chartSubject(subject);
+  const relationship = scope === 'отношениях' || !scope && isRelationshipQuestion(question);
+  const selectedRelationship = owner.kind === 'selected' && relationship
+    && /(?<!\p{L})(?:он|она|ему|ей|него|не[её])(?!\p{L})/iu.test(question);
+  if (!asksAboutChart(question) && !money && !compatibility && !selectedRelationship && !isNatalSuggestion(suggestionQuestion)&&!directFact&&!foreignChartReference(question)) return { chart: null, queries: [] };
+  if (!profile?.birthUtc) return { chart: { subject:owner,missing: 'Данные рождения не заполнены в личном кабинете, натальная карта не рассчитана.' }, queries: [] };
   const natal = chartOf(profile);
   const chart = chartForPrompt(natal, now, { include: chartSectionsFor(question) });
-  chart.subject=chartSubject(subject);
-  if(factAnswersEnabled()&&profile.birthTime===null){
+  chart.subject=owner;
+  if((factAnswersEnabled() || relationship) && profile.birthTime===null){
     // Any of these positions can later be used by a general-reading fallback.
     const keys=Object.keys(natal.planets);
     if(keys.length){
@@ -79,7 +83,7 @@ export function chartContext(profile, message, now = new Date(), { partner = nul
     chart.calculated.houseRulers = rulers;
     queries = houseQueries(rulers, houseMentions(question));
   }
-  if (scope==='отношениях'||!scope&&isRelationshipQuestion(question)) chart.relationship = { ...relationshipContext(natal), requireOverview: !scope&&isPartnerPreferenceQuestion(question) };
+  if (relationship) chart.relationship = { ...relationshipContext(natal), requireOverview: !scope&&isPartnerPreferenceQuestion(question) };
   if (compatibility) {
     if (partner?.birthUtc) chart.partner = partnerForPrompt(natal, { ...partner, chart: chartOf(partner) });
     else chart.partnerMissing = 'Карты партнёра нет: для разбора совместимости добавь его или её в разделе «Близкие люди».';

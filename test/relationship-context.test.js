@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { chartContext } from '../server/chat-grounding.js';
 import { asksAboutChart, natalChart } from '../server/astro-chart.js';
 import { relationshipContext, relationshipAnswerProblems, groundedRelationshipAnswer } from '../server/relationship-context.js';
-import { SIGN_RULERS } from '../server/anna-method.js';
+import { SIGN_PREPOSITIONAL, SIGN_RULERS } from '../server/anna-method.js';
 import { createLocalChat, chatForecastContext } from '../server/local-chat.js';
 import { forecastForDate } from '../server/daily-forecast.js';
 
@@ -33,12 +33,37 @@ test('unknown time never invents house seven or its ruler', () => {
   assert.match(groundedRelationshipAnswer(result),/Точного времени рождения нет/);
 });
 
+test('a colloquial partner question uses this birth date and can be answered with unknown time', async () => {
+  const chat = createLocalChat({
+    model: 'fixture',
+    fetchImpl: async () => stream('Выбирать лучше, исходя из собственных ценностей и общих планов.'),
+  });
+  const message = 'какой мужик мне нужен?';
+  const withTime = chartContext(profile, message).chart;
+  assert.ok(withTime?.relationship?.seventhHouse);
+  const { answer: timed } = await chat.answer({ message, history: [], forecast, chart: withTime });
+  assert.match(timed, new RegExp(`(?:7-й|седьмой) дом[^.!?]{0,40}${SIGN_PREPOSITIONAL[withTime.relationship.seventhHouse.sign]}`, 'iu'));
+
+  const withoutTime = chartContext({ ...profile, birthTime: null }, message).chart;
+  assert.equal(withoutTime.relationship.seventhHouse, null);
+  const { answer: untimed } = await chat.answer({ message, history: [], forecast, chart: withoutTime });
+  assert.match(untimed, /Венер[ауы][^.!?]{0,40}Овне/iu);
+  assert.doesNotMatch(untimed, /(?:7-й|седьмой) дом (?:стоит )?в |в \d+(?:-м)? доме/iu);
+  assert.notEqual(timed, untimed);
+});
+
 test('generic alternatives and contradictory ruler houses fail validation', () => {
   assert.ok(relationshipAnswerProblems('Если Венера в Водолее, тебе нужен свободный человек. Если она в Тельце — надёжный.',chart));
   assert.ok(relationshipAnswerProblems('В отношениях важны уважение и доверие.',chart));
   assert.ok(relationshipAnswerProblems('Марс в Рыбах в 7 доме добавляет чуткости, а Венера и Нептун — воображения.',chart));
   const valid=groundedRelationshipAnswer(chart);
   assert.equal(relationshipAnswerProblems(valid,chart),false);
+  assert.equal(relationshipAnswerProblems(valid + ' Карта может подсветить привычные роли, но не выбрать за тебя партнёра.',
+    chart, 'medium', { turn: 'portrait' }), true);
+  assert.equal(relationshipAnswerProblems(valid + ' Не факт, что такой человек тебе подойдёт.',
+    chart, 'medium', { turn: 'portrait' }), true);
+  assert.equal(relationshipAnswerProblems(valid.replace('Тебе может быть хорошо с человеком', 'Тебе нужен человек'),
+    { ...chart, subject: { kind: 'selected' } }, 'medium', { turn: 'portrait' }), true);
   const ruler=chart.relationship.seventhHouse.rulers[0];
   assert.ok(relationshipAnswerProblems(valid+` ${ruler.name} в ${ruler.house===9?8:9}-м доме.`,chart));
   assert.ok(relationshipAnswerProblems(valid+' 7-й дом в '+(chart.relationship.seventhHouse.sign==='Стрелец'?'Овне':'Стрельце')+'.',chart));
@@ -58,4 +83,37 @@ test('failed relationship generation retries before streaming and falls back to 
 test('the observed malformed opening is repaired before publication', async () => {
   const result=await createLocalChat({model:'fixture',fetchImpl:async()=>stream('Смотр, натальная карта помогает разобрать привычный способ общения.')}).answer({message:'Что такое натальная карта?',history:[],forecast});
   assert.match(result.answer,/Смотри,/);assert.doesNotMatch(result.answer,/Смотр,/);
+});
+
+test('repeated partner clarifications still receive a distinct answer if the model stays generic', async () => {
+  const chat = createLocalChat({ model: 'fixture', fetchImpl: async () => stream('Лучше выбрать того, кто разделяет твои ценности.') });
+  for (const followup of ['партнёрство', 'а по карте?']) {
+    const history = [];
+    const questions = ['какой мужик мне нужен?', 'партнёрство', ...(followup === 'а по карте?' ? [followup] : []), followup];
+    for (const [index, message] of questions.entries()) {
+      const { chart } = chartContext(profile, message, new Date(), { history });
+      const result = await chat.answer({ message, forecast, chart, history });
+      if (index === questions.length - 1) {
+        assert.notEqual(result.answer, history.at(-1).content);
+        assert.match(result.answer, /дом|Венер|Лун|Марс/iu);
+      }
+      history.push({ role: 'user', content: message }, { role: 'assistant', content: result.answer });
+    }
+  }
+});
+
+test('a partner reading for a sister does not use the visitor’s or the child’s chart', async () => {
+  const message = 'Какой партнёр подходит для моей сестры?';
+  const chat = createLocalChat({ model: 'fixture', fetchImpl: async () => stream('Лучше искать человека со схожими интересами и целями.') });
+  for (const subject of [null, { relation: 'child', label: 'Сын', gender: 'male' }, { relation: 'sibling', label: 'Сестра', gender: 'female' }]) {
+    const { chart } = chartContext(profile, message, new Date(), { subject });
+    const result = await chat.answer({ message, history: [], forecast: { ...forecast, subject }, chart });
+    if (subject?.relation === 'sibling') {
+      assert.match(result.answer, /7-й дом|седьмой дом/iu);
+      assert.doesNotMatch(result.answer, /у тебя|тебе может быть хорошо/iu);
+    } else {
+      assert.match(result.answer, /профил|выбер|выбра|карту сестры/iu);
+      assert.doesNotMatch(result.answer, /7-й дом|седьмой дом|Венера в/iu);
+    }
+  }
 });

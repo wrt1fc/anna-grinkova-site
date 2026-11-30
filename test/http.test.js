@@ -5,6 +5,7 @@ import { createStore } from '../server/store.js';
 import { createTrafficLimiter } from '../server/traffic.js';
 import { createLoginGuard } from '../server/login-guard.js';
 import { SAFE_FALLBACK_ANSWER, createConcurrencyGate } from '../server/chat-safety.js';
+import { createLocalChat } from '../server/local-chat.js';
 
 async function fixture(run, { mailEnabled = true, mailDailyLimit = 100, trafficLimiter, chatLimiter, chatGate, loginGuard, trustProxy, secureCookies, forecastWriter, chatWriter, sotisVerifier, requirePrivacyConsent, streamKeepAliveMs } = {}) {
   const store = await createStore('pglite:memory');
@@ -52,6 +53,44 @@ test('a personal relationship question uses natal data instead of the earlier da
     const general=await request('/api/chat','POST',{message:'Почему люди ссорятся?'},cookie);
     assert.equal(general.data.context.basis,'general');
   },{chatWriter:{async answer(input){seen.push(input);return {answer:'В отношениях полезно спокойно обсудить, чего каждому из вас сейчас не хватает.'}}}});
+});
+
+test('partner preference stays personal through «партнерство» and «а по карте?» in signed chat', async () => {
+  const evasive = 'Можно обсудить, какие качества тебе важны. Астрологическая символика не гарантирует, что конкретный человек окажется подходящим.';
+  const chatWriter = createLocalChat({
+    model: 'fixture',
+    fetchImpl: async () => Response.json({ response: evasive, done: true, done_reason: 'stop' }),
+  });
+  await fixture(async ({ store, request }) => {
+    const cookie = await signIn(store, request);
+    const user = await store.findUserByEmail('chat@example.com');
+    await store.setPlan(user.id, 'individual');
+    const profile = await request('/api/profile', 'PUT', {
+      birthDate: '2002-10-09', birthTime: '04:02', birthCityId: 524901,
+    }, cookie);
+    assert.equal(profile.response.status, 200);
+
+    const history = [];
+    const answers = new Set();
+    // Independent reference placements for Moscow at 04:02 on this date.
+    const chartEvidence = /(?:7-й|седьмой) дом[^.!?]{0,40}Рыбах|Нептун[^.!?]{0,60}(?:5-м|пятом) доме|(?:Венер[ауы]|Лун[ауы])[^.!?]{0,40}Скорпионе|Марс[^.!?]{0,40}Деве/iu;
+    for (const message of ['какой мужик мне нужен?', 'партнерство', 'а по карте?']) {
+      const { response, data } = await request('/api/chat', 'POST', { message, history }, cookie);
+      assert.equal(response.status, 200, message);
+      assert.equal(data.context.basis, 'natal', message);
+      assert.ok(!data.filtered, message);
+      assert.match(data.answer, chartEvidence, message);
+      assert.doesNotMatch(data.answer, /не гарантирует|не выбрать за тебя|не факт,? что подойд/iu);
+      answers.add(data.answer.replace(/^Привет!\s*/u, ''));
+      history.push({ role: 'user', content: message },
+        { role: 'assistant', content: data.answer, signature: data.signature });
+    }
+    assert.equal(answers.size, 3, 'Each follow-up should develop the conversation');
+    const switched = await request('/api/chat', 'POST', { message: 'Какая работа мне подходит?', history }, cookie);
+    assert.equal(switched.response.status, 200);
+    assert.match(switched.data.answer, /задачи|работе/iu);
+    assert.doesNotMatch(switched.data.answer, chartEvidence);
+  }, { chatWriter });
 });
 
 test('chat grounds guest and account replies in the right daily context', async () => {

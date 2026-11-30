@@ -1,6 +1,30 @@
 // Shared by routing, grounding and answer checks; everyday wording matters as much as astrology terms.
-export const isRelationshipQuestion = (message) => /отношени|любов|любви|влюб|партн[её]р|замуж|брак|мужчин|женщин|женить|женат|спутник[а-яё]* жизни|вторую половин|близост|довер|ревн|ссор|расстав|развод|одиноч|супруг|свидан|личн[а-яё]* жизн/iu.test(message);
-export const isPartnerPreferenceQuestion = (message) => isRelationshipQuestion(message) && /како[йягую]|какого|какую|кто мне|кого (?:мне )?(?:искать|выбрать)|мне нужен|мне нужна/iu.test(message);
+const PARTNER_NOUN = String.raw`(?<!\p{L})(?:партн[её]р(?:а|ша|шу|ка|ку|ы|ов)?|мужчин[ауы]?|женщин[ауы]?|мужик(?:а|и)?|парень|парн(?:[яи]|ей)|девушк[ауи]|мужа?|жен[ау]|супруг[ау]?|спутни(?:ка?|ц[ау])\s+жизни)(?!\p{L})`;
+const PARTNER_WORD = new RegExp(PARTNER_NOUN, 'iu');
+const NONROMANTIC_ROLE = String.raw`(?:(?:по|для|в|на)\s+(?:(?:совместн|командн)\p{L}*\s+)?(?:бизнес|работ|компан|проект|танц|спорт|игр|должност|ваканси|команд)\p{L}*)`;
+const BUSINESS_PARTNER = new RegExp([
+  String.raw`(?:делов|бизнес|рабоч|торгов|финансов|инвестицион|танцевальн|спортивн)\p{L}*[-\s]+партн[её]р|муж\s+на\s+час(?!\p{L})`,
+  String.raw`(?:${PARTNER_NOUN}|партн[её]р\p{L}*)[^.!?\n]{0,50}\s+${NONROMANTIC_ROLE}`,
+  String.raw`${NONROMANTIC_ROLE}[^.!?\n]{0,40}\s+(?:${PARTNER_NOUN}|партн[её]р\p{L}*)`,
+].join('|'), 'iu');
+export const isRelationshipQuestion = message => !BUSINESS_PARTNER.test(message) && (PARTNER_WORD.test(message)
+  || /отношени|любов|любви|влюб|партн[её]р|замуж|брак|мужчин|женщин|женить|женат|спутник[а-яё]* жизни|вторую половин|близост|довер|ревн|ссор|расстав|развод|одиноч|супруг|свидан|личн[а-яё]* жизн/iu.test(message));
+const WHICH_PARTNER = String.raw`(?:какой|какая|какого|какую|какие|каких)`;
+const FOR_WHOM = String.raw`(?:мне|ему|ей|нам|моей\s+\p{L}+|моему\s+\p{L}+)`;
+const FITS = String.raw`(?:(?:лучше|стоит|может|могут)\s+)?(?:нуж(?:ен|на|ны)|подойд[её]т|подойти|подход(?:ит|ят)|искать|выбрать)`;
+const PARTNER_TYPE = String.raw`(?:тип(?:аж)?\s+)?${PARTNER_NOUN}`;
+const PARTNER_PREFERENCE = new RegExp([
+  String.raw`${WHICH_PARTNER}\s+(?:${FOR_WHOM}\s+)?${PARTNER_TYPE}\s+(?:${FOR_WHOM}\s+)?${FITS}`,
+  String.raw`${WHICH_PARTNER}\s+(?:${FOR_WHOM}\s+)?${FITS}\s+${PARTNER_TYPE}`,
+  String.raw`${PARTNER_NOUN}\s+какого\s+(?:характера|склада|типа|темперамента)\s+(?:${FOR_WHOM}\s+)?${FITS}`,
+  `(?:каким|какой)\\s+(?:должен|должна)\\s+быть\\s+(?:мой|моя)\\s+${PARTNER_NOUN}`,
+  `(?:мой|моя)\\s+идеальн(?:ый|ая)\\s+${PARTNER_NOUN}`,
+].join('|'), 'iu');
+const PERSON_FOR_RELATIONSHIP = /(?:кого\s+(?:(?:мне|ему|ей)\s+)?(?:искать|выбрать)|кто\s+(?:мне|ему|ей)\s+(?:подходит|подойд[её]т)|како(?:й|го)\s+человек[а]?\s+(?:мне|ему|ей)\s+(?:нужен|подходит|выбрать|искать))\s+(?:для\s+(?:серь[её]зных\s+)?отношений|в\s+(?:любви|отношениях)|в\s+пару)/iu;
+export const isPartnerPreferenceQuestion = message => !BUSINESS_PARTNER.test(message)
+  && (PARTNER_PREFERENCE.test(message) || PERSON_FOR_RELATIONSHIP.test(message));
+const PARTNERSHIP_CHOICE = /^\s*(?:(?:а|про|давай\s+про)\s+)?партн[её]рство[.!?…]*\s*$/iu;
+const CHART_FOLLOWUP = /^\s*(?:(?:а|и|ну)\s+)?(?:если\s+)?(?:по\s+(?:(?:моей|этой)\s+)?(?:натальной\s+)?карте|что\s+(?:говорит|показывает)\s+(?:моя\s+)?карта)[.!?…]*\s*$/iu;
 export const hasPersonalReference = (message) => /(?<!\p{L})(?:я|мне|меня|мной|мо[йяёеюи](?:[а-яё]*)?|мы|нам|нас|наш[а-яё]*|сво[йяюёеих][а-яё]*)(?!\p{L})/iu.test(message);
 const LIFE_TOPIC = /сильн[а-яё]* сторон|слаб[а-яё]* сторон|талант|способност|характер|темперамент|самооценк|эмоци|границ|призвани|предназначени|реализ|заниматься|откладыва|прокрастин|уверенн|выгоран|тревож|мотиваци|восстанов|устал|отдых|раздраж|договар|говорить о|желани|выража[а-яё]* забот/iu;
 const PLANET_TOPIC = /солнц|лун[а-яё]*|меркури|венер|марс|юпитер|сатурн|уран|нептун|плутон/iu;
@@ -31,7 +55,7 @@ export function requestsDetailedAnswer(message,history=[]){
    : /^\s*(?:расскажи|объясни|разбери|опиши)\s+(?:чуть\s+)?подробн(?:ее|о)\s+\p{L}/iu.test(message);
 }
 export const isMeaningClarification=message=>isSimplificationRequest(message)||asksForMeaning(message);
-const dependentQuestion=message=>DEPENDENT_QUESTION.test(message)||isMeaningClarification(message)||isElaborationFollowUp(message);
+const dependentQuestion=message=>DEPENDENT_QUESTION.test(message)||isMeaningClarification(message)||isElaborationFollowUp(message)||CHART_FOLLOWUP.test(message);
 export function repeatedSimplification(answer,message,history=[]){
  if(!isMeaningClarification(message)&&!isElaborationFollowUp(message))return false;
  const previous=[...history].reverse().find(row=>row.role==='assistant'&&typeof row.content==='string');
@@ -45,14 +69,29 @@ export function repeatedSimplification(answer,message,history=[]){
  return a.size+b.size>0&&2*common/(a.size+b.size)>=0.9;
 }
 export function groundingQuestion(message, history = []) {
-  if (!dependentQuestion(message)) return message;
-  let scoped=null;
-  for(const item of [...history].reverse()){
+  const partnership = PARTNERSHIP_CHOICE.test(message);
+  if (!dependentQuestion(message) && !partnership) return message;
+  if ((partnership || CHART_FOLLOWUP.test(message)) && !hasAnsweredTopic(history)) return message;
+  let topic = null, scoped = null;
+  for (const item of history) {
     if(item.role!=='user'||typeof item.content!=='string')continue;
-    if(!dependentQuestion(item.content))return [item.content,...(scoped&&!APPLICATION_CLARIFICATION.test(message)?[scoped]:[]),message].join('\nУточнение: ');
-    if(!scoped&&APPLICATION_CLARIFICATION.test(item.content))scoped=item.content;
+    const question = item.content;
+    if (APPLICATION_CLARIFICATION.test(question)) scoped = question;
+    else if (PARTNERSHIP_CHOICE.test(question) && topic && isPartnerPreferenceQuestion(topic) && !APPLICATION_CLARIFICATION.test(scoped)) scoped = question;
+    else if (!dependentQuestion(question)) { topic = question; scoped = null; }
   }
-  return message;
+  if (!topic || partnership && (!isPartnerPreferenceQuestion(topic) || APPLICATION_CLARIFICATION.test(scoped))) return message;
+  const retainScope = scoped && !partnership && !APPLICATION_CLARIFICATION.test(message);
+  return [topic, ...(retainScope ? [scoped] : []), message].join('\nУточнение: ');
+}
+
+// Only the most recent complete user topic can turn a terse reply into a partner reading.
+export function partnerReadingTurn(message, history = []) {
+  if (isPartnerPreferenceQuestion(message)) return 'portrait';
+  const turn = PARTNERSHIP_CHOICE.test(message) ? 'partnership' : CHART_FOLLOWUP.test(message) ? 'chart' : null;
+  if (!turn) return null;
+  const grounded = groundingQuestion(message, history);
+  return grounded !== message && !applicationClarification(grounded) && isPartnerPreferenceQuestion(grounded.split('\nУточнение: ')[0]) ? turn : null;
 }
 
 // Explicit own-sign requests stand alone, including corrections of an earlier topic.
