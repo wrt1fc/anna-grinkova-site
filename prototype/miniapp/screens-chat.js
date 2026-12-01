@@ -252,7 +252,7 @@ function limitSheet(subscriptionRequired = false) {
   openSheet('Вопросы закончились', body);
 }
 
-async function send(text) {
+async function send(text, { retrying = false } = {}) {
   const message = text.trim();
   if (busy || historyBusy || !message || message.length > MAX_CHARS) return;
   if (!app.me) { app.pendingQuestion = message; app.requireRegistration('chat'); return; }
@@ -265,8 +265,7 @@ async function send(text) {
   $('#chat-suggestions').open = false;
   showComposer(true);
   const userBubble = say('user', message);
-  input().value = '';
-  autosize();
+  if (!retrying) { input().value = ''; autosize(); }
   $('#composer button').disabled = true;
   const bubble = say('bot', '', 'is-typing');
   try {
@@ -281,7 +280,8 @@ async function send(text) {
       if (!sameContext(selected)) return;
       if (['chat_daily_limit','subscription_required'].includes(data.error)) {
         bubble.closest('.msg').remove(); userBubble.closest('.msg').remove();
-        transcript().hidden = !history.length; input().value = message; autosize();
+        transcript().hidden = !history.length;
+        if (!input().value) { input().value = message; autosize(); }
         limitSheet(data.error === 'subscription_required'); return;
       }
       if (response.status === 401) { app.go('login'); return; }
@@ -316,7 +316,12 @@ async function send(text) {
     bubble.classList.add('is-error');
     bubble.textContent = error.message || 'Не удалось получить ответ.';
     const retry = node('button', 'btn btn-line', 'Повторить'); retry.type = 'button';
-    retry.addEventListener('click', () => { bubble.closest('.msg').remove(); send(message); });
+    retry.addEventListener('click', () => {
+      if (busy || historyBusy || !sameContext(selected)) return;
+      userBubble.closest('.msg').remove();
+      bubble.closest('.msg').remove();
+      return send(message, { retrying: true });
+    });
     const actions = node('div', 'bubble-actions'); actions.append(retry);
     bubble.append(actions);
   } finally {

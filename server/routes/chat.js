@@ -11,6 +11,8 @@ import { profilesWithAccess } from './profiles.js';
 import { asksAboutCompatibility, chartContext, findMaterials } from '../chat-grounding.js';
 import { clientAddress } from '../traffic.js';
 import { fallbackReading, wrongCard } from '../tarot-guard.js';
+import { dayCardAnswer } from '../day-card-chat.js';
+import { dayCardForQuestion } from '../day-card-question.js';
 import { chatSuggestions } from '../chat-suggestions.js';
 import { groundingQuestion, chatTurnFormat } from '../chat-topics.js';
 
@@ -202,8 +204,10 @@ export function createChatRoutes({ store, chatWriter, chatLimiter, chatGate, his
     const message = body.message.trim();
     const history = tarot ? [] : historySigner.trusted(body.history ?? []);
     const turn = tarot ? { message, length: 'medium' } : chatTurnFormat(message, history, body.length ?? DEFAULT_ANSWER_LENGTH);
-    const topicMessage = groundingQuestion(turn.message, history);
     const draw = body.draw ?? 0;
+    const dayCard = tarot ? null : dayCardForQuestion(turn, history, day,
+      chart.profileId ? PROFILE_SEED_OFFSET + chart.profileId : user.id, draw);
+    const topicMessage = dayCard ? turn.message : groundingQuestion(turn.message, history);
     // Any failure while preparing the prompt frees the slot and gives the message back.
     let context, astro, materials, card;
     try {
@@ -211,6 +215,10 @@ export function createChatRoutes({ store, chatWriter, chatLimiter, chatGate, his
         // The five cards are face down on the page; the number picks one of this reading's own hidden spread.
         card = tarotForReading(readingKey, { userId: user.id, day, round, position: draw });
         context = tarotReadingContext(day, card);
+        astro = { chart: null };
+        materials = [];
+      } else if (dayCard) {
+        context = { scope: 'day-card' };
         astro = { chart: null };
         materials = [];
       } else {
@@ -263,7 +271,7 @@ export function createChatRoutes({ store, chatWriter, chatLimiter, chatGate, his
       } catch (error) { historySaved = false; console.error('Chat history not saved:', error.message); }
       const learning = !filtered ? learningInvitation(message, historySigner.trusted(body.history ?? []), extra.learningSuggested) : null;
       const payload = { ...extra, answer, filtered, historySaved, ...(learning ? { learning } : {}), signature: historySigner.sign(answer),
-        context: { date: day, scope: context.scope, basis: astro.chart?.missing ? 'birth-data-missing' : astro.chart ? 'natal' : asksAboutDay(topicMessage) ? 'day' : 'general', subject: chart.subject } };
+        context: { date: day, scope: context.scope, basis: dayCard ? 'day' : astro.chart?.missing ? 'birth-data-missing' : astro.chart ? 'natal' : asksAboutDay(topicMessage) ? 'day' : 'general', subject: chart.subject } };
       return streaming ? (send('done', payload), res.end()) : json(res, 200, payload);
     };
     try {
@@ -271,7 +279,9 @@ export function createChatRoutes({ store, chatWriter, chatLimiter, chatGate, his
         forecast: tarot ? context : forecastForQuestion(context, topicMessage),
         visitorName: user.displayName || null, visitorGender: chart.visitorGender ?? null, chart: astro.chart, ...(tarot ? { mode: TAROT_MODE } : {}),
         length:turn.length, tone:turn.tone ?? (!tarot && CHAT_TONES.includes(body.tone) ? body.tone : undefined), materials, signal: abort.signal, onDelta, ...extra });
-      let reply = await generate();
+      let reply = dayCard
+        ? { answer: dayCardAnswer(dayCard.card, dayCard.length, dayCard.previousAnswer), answerSource: 'calculated', model: null, length: dayCard.length, learningSuggested: false }
+        : await generate();
       if (tarot && wrongCard(reply.answer, card)) {
         // The model wrote about another card: one more try, then a calculated reading of the card the person was shown.
         metrics.count('tarot_wrong_card');

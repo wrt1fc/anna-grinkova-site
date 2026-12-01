@@ -75,6 +75,41 @@ test('every plan has its own daily limit of card readings', () => {
   assert.ok(PLANS.family.dailyTarotReadings >= PLANS.individual.dailyTarotReadings);
 });
 
+test('discussing the illustrated day card streams a signed reading and keeps the selected image on clarification', async () => {
+  const seen = [];
+  await fixture(async ({ request, signIn, base, store }) => {
+    const { cookie, userId } = await signIn();
+    await store.setPlan(userId, 'individual');
+    const chat = body => request('/api/chat', { method: 'POST', cookie, body });
+    const previous = 'Какой человек мне подходит?';
+    const partner = await chat({ message: previous });
+    const history = [{ role: 'user', content: previous }, { role: 'assistant', content: partner.data.answer, signature: partner.data.signature }];
+    const draw = 3;
+    const shown = (await request(`/api/forecast/card?draw=${draw}`, { cookie })).data.card;
+    const message = `Что для меня может значить сегодняшняя карта «${shown.name}»? Помоги разобраться в её образе.`;
+    const response = await fetch(base + '/api/chat', { method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify({ message, draw, length: 'detailed', history }) });
+    const stream = await response.text();
+    assert.equal(response.status, 200);
+    assert.doesNotMatch(stream, /event: error/);
+    const reading = JSON.parse(stream.match(/event: done\ndata: ([^\n]+)/)[1]);
+    assert.equal(reading.context.scope, 'day-card');
+    assert.equal(reading.context.basis, 'day');
+    assert.equal(reading.filtered, false);
+    assert.ok(reading.answer.includes(`«${shown.name}»`));
+    assert.ok(reading.answer.length >= 400 && reading.signature);
+    history.push({ role: 'user', content: message }, { role: 'assistant', content: reading.answer, signature: reading.signature });
+    const simpler = await chat({ message: 'Объясни проще', history, draw: 0 });
+    assert.ok(simpler.data.answer.includes(`«${shown.name}»`));
+    assert.ok(simpler.data.answer.length < reading.answer.length);
+    assert.equal(seen.length, 1, 'only the unrelated relationship question used the model');
+    assert.equal(await store.dailyQuotaUsed(`tarot:${userId}`, moscowDate()), 0);
+    await chat({ message: 'Что главное в моей натальной карте?', history });
+    assert.equal(seen.length, 2, 'a new natal topic still goes to the ordinary writer');
+  }, { chatWriter: steadyWriter(seen) });
+});
+
 test('a reading needs an account and a valid question and card number', async () => fixture(async ({ request, signIn }) => {
   const guest = await request('/api/tarot/reading', { method: 'POST', body: { question: 'Что меня ждёт?', draw: 0 } });
   assert.equal(guest.response.status, 401);

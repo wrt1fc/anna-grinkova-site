@@ -31,10 +31,72 @@ function harness() {
   context.flushFrames = () => { while (frames.length) frames.shift()(); };
   const source = readFileSync(new URL('../prototype/miniapp/screens-chat.js', import.meta.url), 'utf8')
     .replace(/^import .*;\r?\n/gm, '').replace(/export /g, '');
-  vm.runInContext(source + '\n globalThis.chat = { enterChat, resetChat, loadSaved, consentSheet, send, bindChat, peopleSheet };', context);
+  vm.runInContext(source + '\n globalThis.chat = { enterChat, resetChat, loadSaved, consentSheet, send, bindChat, peopleSheet, prepareCardQuestion };', context);
   return { ...context, context, $, requests, storage, app };
 }
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+test('retrying a failed daily-card question renders one exchange and saves it once in the conversation', async () => {
+  const h = harness();
+  const question = 'Что для меня может значить сегодняшняя карта «Зеркало»? Помоги разобраться в её образе.';
+  const answer = 'Что первым бросилось тебе в глаза в отражении?';
+  const requests = [];
+  h.context.fetch = async (path, options) => {
+    assert.equal(path, '/api/chat');
+    requests.push(JSON.parse(options.body));
+    return { headers: { get: () => 'text/event-stream' } };
+  };
+  h.context.readEvents = async function* () {
+    if (requests.length < 3) yield { event: 'error', data: { message: 'Сейчас не удалось получить ответ.' } };
+    else yield { event: 'done', data: { answer, signature: 'sig' } };
+  };
+  const rows = () => h.$('#transcript').children;
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow' }).format(new Date());
+  h.chat.prepareCardQuestion({ position: 2, date, card: { name: 'Зеркало' } });
+  await h.chat.enterChat();
+  assert.equal(h.$('#chat-input').value, question);
+  await h.chat.send(h.$('#chat-input').value);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.equal(rows().length, 2);
+    const retry = rows().at(-1).children[1].children[0].children[0];
+    assert.equal(retry.textContent, 'Повторить');
+    retry.handlers.click();
+    await tick();
+  }
+  assert.deepEqual(rows().map((row) => row.children.at(-1).textContent), [question, answer]);
+  assert.ok(requests.every((payload) => payload.message === question && payload.draw === 2 && payload.history.length === 0));
+  await h.chat.send('Расскажи подробнее');
+  assert.deepEqual(requests.at(-1).history, [{ role: 'user', content: question }, { role: 'assistant', content: answer, signature: 'sig' }]);
+});
+
+test('retry after a newer question keeps the successful exchange and the unsent draft', async () => {
+  const h = harness();
+  const requests = [];
+  let finishNewQuestion;
+  h.context.fetch = async (_path, options) => {
+    requests.push(JSON.parse(options.body));
+    if (requests.length === 2) await new Promise((resolve) => { finishNewQuestion = resolve; });
+    return { headers: { get: () => 'text/event-stream' } };
+  };
+  h.context.readEvents = async function* () {
+    if (requests.length === 1) yield { event: 'error', data: { message: 'Не удалось получить ответ.' } };
+    else yield { event: 'done', data: { answer: 'Ответ ' + requests.length, signature: 'sig' } };
+  };
+  const rows = () => h.$('#transcript').children;
+  await h.chat.send('Первый вопрос');
+  const retry = rows()[1].children[1].children[0].children[0];
+  const pending = h.chat.send('Второй вопрос');
+  retry.handlers.click();
+  assert.equal(requests.length, 2);
+  assert.equal(rows().length, 4);
+  finishNewQuestion();
+  await pending;
+  h.$('#chat-input').value = 'Пишу третий вопрос';
+  await retry.handlers.click();
+  assert.deepEqual(rows().map((row) => row.children.at(-1).textContent), ['Второй вопрос', 'Ответ 2', 'Первый вопрос', 'Ответ 3']);
+  assert.deepEqual(requests[2].history, [{ role: 'user', content: 'Второй вопрос' }, { role: 'assistant', content: 'Ответ 2', signature: 'sig' }]);
+  assert.equal(h.$('#chat-input').value, 'Пишу третий вопрос');
+});
 
 test('long final answer scrolls after layout with composer visible', async () => {
   const h = harness();
