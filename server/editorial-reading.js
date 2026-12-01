@@ -7,7 +7,7 @@ import {careerReading} from './career-reading.js';
 import {groundedNatalAnswer, strengthFollowUpAnswer} from './chart-answer-check.js';
 import {HOUSE_THEMES, relationshipStyleAnswer} from './relationship-context.js';
 import {incomeConversationAnswer} from './chat-explanation.js';
-import {applicationClarification, isMeaningClarification, isExampleFollowUp, isElaborationFollowUp, wantsNoAstroTerms} from './chat-topics.js';
+import {applicationClarification, isMeaningClarification, isExampleFollowUp, isElaborationFollowUp, requestsConversationExample, wantsNoAstroTerms} from './chat-topics.js';
 import {requestedStepCount, standardCareerQuestion} from './chat-intent.js';
 
 // Concrete ways a sign's element can show up in the topic of a placement.
@@ -189,7 +189,24 @@ const purchaseChecks = {
   air:'сопоставить два варианта по полной цене, включая доставку и доплаты',
   fire:'проверить, насколько покупка отодвинет цель, на которую уже откладываются деньги',
 };
-function moneyHabits(chart, kind, length, {plain,byChart,previous}) {
+const moneyConversations = {
+  moneyStyle: {
+    earth:'«Как понять, сколько есть на выходные?» — «В день поступления я отмечаю отдельно жильё, дорогу и продукты. Вот что остаётся после них — из этого и выбираю».',
+    water:'«Получится сходить на выставку?» — «На обычные расходы уже отложено, запас тоже на месте. Посмотрю, сколько осталось на приятные планы».',
+    air:'«Какой из двух абонементов удобнее?» — «У меня есть сумма на месяц. Запишу рядом обе цены и условия, тогда будет легче выбрать».',
+    fire:'«Расходы на неделю уже расписаны?» — «На дорогу в отпуск уже отложено. На остальное оставляю одну свободную сумму и решаю по ходу недели».',
+    general:'«Как спланировать неделю?» — «Сначала посмотрю, какие платежи точно будут. Потом решу, сколько из остатка удобно брать на обычные покупки».',
+  },
+  moneyConfidence: {
+    earth:'«Берём эти наушники?» — «Минутку. Если возьму, хватит ли оставшегося на проезд и обеды до пятницы? Давай посчитаем».',
+    water:'«Можно взять билеты сейчас?» — «Посмотрю, останется ли после оплаты запас на непредвиденные расходы. Если да, спокойно возьму».',
+    air:'«Здесь чайник дешевле. Заказать?» — «Секунду, проверю доставку и доплаты в обоих магазинах. Сравню, сколько в итоге спишут».',
+    fire:'«Берём рюкзак?» — «Я откладываю на поездку. Хочу сначала прикинуть, насколько покупка сдвинет дату, когда смогу взять билет».',
+    general:'«Пойдём сегодня в кино?» — «Хочу. Сейчас посмотрю, хватит ли после билета на запланированные покупки до конца недели».',
+  },
+};
+
+function moneyHabits(chart, kind, length, {plain,byChart,previous,illustration='',example=false,conversation=false}) {
   const cusp = chart.calculated.houseRulers?.find(h => h.house === 2);
   const element = elementOf(cusp?.sign);
   const style = budgetStyles[element];
@@ -200,7 +217,9 @@ function moneyHabits(chart, kind, length, {plain,byChart,previous}) {
     : style ? 'Например, можно ' + style[1] + '.' : 'Например, можно сначала отделить сумму на обязательные платежи, а остальное оставить на неделю.';
   const simple = confidence ? 'Допустим, до пятницы свободно три тысячи, а наушники стоят две. Хватит ли оставшейся тысячи на эти дни? С таким вопросом легче решить, покупать сейчас или подождать.' : scene;
   const next = confidence ? 'Можно заранее выбрать сумму, в пределах которой покупку удобно решать сразу. Если вещь стоит дороже, оставить себе вечер на раздумье.' : 'После первой недели стоит посмотреть, какие расходы было легко предвидеть. Для остальных удобно оставить небольшую свободную сумму.';
-  if (plain) return previous?.includes(simple) ? next : simple;
+  if (conversation && !byChart) return illustration || moneyConversations[kind][element] || moneyConversations[kind].general;
+  if (example && !byChart) return illustration || (previous?.includes(scene) ? next : scene);
+  if (plain && !byChart) return previous?.includes(simple) ? next : simple;
   const lead = confidence ? `${who} может быть проще решать, покупать ли вещь, когда уже ясно, сколько останется после покупки и хватит ли на обязательные платежи.`
     : style ? `${who} может подойти привычка ${style[0]}.` : 'Начать можно с двух способов: заранее разложить деньги по категориям или оставить общий лимит на неделю.';
   const basis = style ? ` ${sameChart(chart)} второй дом начинается ${inSign(cusp.sign)}.` : '';
@@ -214,14 +233,14 @@ function moneyHabits(chart, kind, length, {plain,byChart,previous}) {
   if (length === 'short') return lead + basis;
   const check = confidence ? simple : 'Так легче заметить, спокойнее ли с чётким планом или удобнее с гибким лимитом.';
   const evidence = confidence && style ? ` Эту подсказку даёт знак ${cusp.sign} в начале второго дома. С ним связывают ${elementClue[element]}.` : basis;
-  let body = lead + ' ' + scene + evidence;
-  if (length === 'detailed') body += '\n\n' + next + ' ' + check;
+  let body = lead + ' ' + (illustration || scene) + evidence;
+  if (length === 'detailed') body += '\n\n' + next + (confidence && illustration ? '' : ' ' + check);
   else if (!confidence) body += ' ' + check;
   return body;
 }
 
 const selfWords = /(?<!\p{L})(?:я|мне|меня|мой|мои|моей)(?!\p{L})/iu;
-export function editorialReading({chart, question, message, length='medium', history=[]}) {
+export function editorialReading({chart, question, message, length='medium', history=[], withIllustration=(_kind, render)=>render('')}) {
   const original = question.split('\nУточнение: ')[0];
   const entry = editorialSuggestion(original);
   if (!entry || applicationClarification(question) || chart?.partner || chart?.partnerMissing) return null;
@@ -237,6 +256,7 @@ export function editorialReading({chart, question, message, length='medium', his
   const follow = question !== original;
   const plain = isMeaningClarification(message) || wantsNoAstroTerms(message);
   const example = isExampleFollowUp(message);
+  const conversation = requestsConversationExample(message);
   const byChart = /^\s*(?:а\s+)?по\s+(?:(?:моей|его|е[её]|натальной)\s+)*карте[?!.,…]*\s*$/iu.test(message);
   // Leave an explicitly counted list, a new scope or a narrower named topic
   // to the route which handles that instruction.
@@ -248,20 +268,22 @@ export function editorialReading({chart, question, message, length='medium', his
     // The existing route owns standard work and growth turns and their follow-ups.
     if (standardCareerQuestion(question)) return null;
     const kind = id === 'work-2' ? 'growth' : 'workfit';
-    const text = careerReading(chart,question,length,kind);
-    return text ? {text,exampleKind:kind} : null;
+    const text = withIllustration(kind, scene => careerReading(chart,question,length,kind,scene));
+    return text ? {text} : null;
   }
   if (id === 'work-1') {
     // Preserve the established follow-up/expansion and grammar on the owner's strengths.
     if (!selected) return null;
-    const text = plain ? strengthFollowUpAnswer(chart,example) : groundedNatalAnswer(chart,'сильные стороны',length);
-    return text ? {text,exampleKind:'strengths'} : null;
+    const text = withIllustration('strengths', scene => plain
+      ? strengthFollowUpAnswer(chart,example,scene,conversation) : groundedNatalAnswer(chart,'сильные стороны',length,scene));
+    return text ? {text} : null;
   }
   if (id === 'relationships-0' || id === 'venus-0' || id === 'relationships-1') {
     const kind = id === 'relationships-1' ? 'care' : 'needs';
     const examples = example ? history.filter(turn=>turn.role==='assistant').map(turn=>turn.content).join('\n') : previous;
-    const text = relationshipStyleAnswer(chart,kind,original,length,{plain,example,explainChart:byChart,previous:examples});
-    return {text,exampleKind:byChart ? null : kind};
+    const text = withIllustration(byChart ? null : kind, illustration =>
+      relationshipStyleAnswer(chart,kind,original,length,{plain,example,explainChart:byChart,previous:examples,illustration,conversation}));
+    return {text};
   }
   if (id === 'money-1') {
     const text = incomeConversationAnswer(chart,question,length);
@@ -270,7 +292,8 @@ export function editorialReading({chart, question, message, length='medium', his
   }
   if (id === 'money-0' || id === 'money-2' || id === 'general-4') {
     const kind = id === 'money-2' ? 'moneyConfidence' : 'moneyStyle';
-    return {text:moneyHabits(chart,kind,length,{plain,byChart,previous}),exampleKind:byChart ? null : kind};
+    return {text:withIllustration(byChart ? null : kind, illustration =>
+      moneyHabits(chart,kind,length,{plain,byChart,previous,example,illustration,conversation}))};
   }
   const row = (selected && entry.owner === 'selected' ? selectedReadings[id] : null) ?? readings[id];
   if (!row) return null;

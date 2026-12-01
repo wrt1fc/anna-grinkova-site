@@ -19,7 +19,7 @@ import { groundedRelationshipAnswer, partnerConversationAnswer, readingOwnerClar
 import {careerReadingProblem} from './career-reading.js';
 import {editorialReading} from './editorial-reading.js';
 import { groundedNatalAnswer, natalOverviewAnswer, wrongCalculatedClaim, personalSolarSignAnswer, plainNatalAnswer, uncertainNatalAnswer, calculatedPointMeaning, strengthFollowUpAnswer } from './chart-answer-check.js';
-import { groundingQuestion, applicationClarification } from './chat-topics.js';
+import { groundingQuestion, applicationClarification, requestsConversationExample } from './chat-topics.js';
 import {declinesPersonalChart,excludesNatalReading,isGeneralAstrologyQuestion} from './chat-grounding-scope.js';
 import { extractLearningSignal, learningSignalDiagnostics, LEARNING_SIGNAL, LEARNING_SIGNAL_INSTRUCTION } from './learning-signals.js';
 import {conversationTopicAnswer, explanationGuidance, incompleteMoneyExplanation, calculatedMoneyExplanation, wrongMoneyRulerClaim, practicalIntentAnswer, intentAnswerProblem} from './chat-explanation.js';
@@ -262,15 +262,19 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
       if(withoutChart){chart=null;forecast=null;materials=[];}
       const serious = mode !== TAROT_MODE && needsSeriousTone(question, history, tone);
       const previousAnswers = history.filter(item => item.role === 'assistant').map(item => item.content);
-      // An explicit request can follow an earlier illustration. Otherwise give
-      // the conversation room, especially in a short reply or a list of steps.
+      // Only a reading that has a place for a scene can request one.
+      const exampleTurn = isExampleFollowUp(message);
       const useExample = mode !== TAROT_MODE && !serious && !requestedStepCount(question)
-        && (tone === 'playful' || length !== 'short' && !isMeaningClarification(message) && !hasLightExample(previousAnswers.at(-1)));
-      const illustrate = (text, kind) => {
-        if (!kind || !useExample || !text) return text;
-        const scene = lightExampleFor({kind,chart,previousExamples:previousAnswers});
-        if (scene && conversationalOpening(text,history).length + scene.length + 2 <= size.maxChars) return text + '\n\n' + scene;
-        return text;
+        && (tone === 'playful' || length !== 'short' && (exampleTurn && hasLightExample(previousAnswers.at(-1))
+          || !isMeaningClarification(message) && !hasLightExample(previousAnswers.at(-1))));
+      const withIllustration = (kind, render) => {
+        const scene = useExample && kind ? lightExampleFor({kind,chart,previousExamples:previousAnswers}) : '';
+        const text = render(scene);
+        if (kind && exampleTurn && !serious && !scene && text && previousAnswers.some(hasLightExample)
+            && previousAnswers.some(previous => previous.includes(text))) {
+          return 'Какую ситуацию взять для следующего примера? Расскажи в двух словах, что происходит, и я покажу, как это может звучать в разговоре.';
+        }
+        return scene && text && conversationalOpening(text,history).length > size.maxChars ? render('') : text;
       };
       const explainMeaning = mode !== TAROT_MODE && asksForMeaning(message);
       const career = mode !== TAROT_MODE ? careerReadingKind(question) : null;
@@ -278,8 +282,6 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
       const partnerTurn = wantsNoAstroTerms(message) || explainMeaning ? null : partnerTopic;
       const original = question.split('\nУточнение: ')[0];
       const intent = chatIntent(question);
-      const lightTopic = career || relationshipStyleTopic(original) || (asksForStrengths(original) ? 'strengths'
-        : partnerTopic ? 'partner' : ['moneyStyle','moneyConfidence'].includes(intent) ? intent : null);
       const relationshipProblem = text => relationshipAnswerProblems(text,chart,length,{
         requireOverview: !explainMeaning && !wantsNoAstroTerms(message) && partnerTurn !== 'partnership',
         turn: partnerTurn, previous: history.at(-1)?.role === 'assistant' ? history.at(-1).content : '',
@@ -294,8 +296,8 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
         return issues;
       };
       const recordProblem = text => !explainMeaning && !(career && isSimplificationRequest(message)) && process.env.ANNA_CHART_FOCUS==='30' && mode!==TAROT_MODE && recordAnswerProblem(text,chart,question);
-      const publishContext=(text,reason,exampleKind,compact=false)=>{
-        const answer=compact?text:conversationalOpening(illustrate(text,exampleKind),history);
+      const publishContext=(text,reason,compact=false)=>{
+        const answer=compact?text:conversationalOpening(text,history);
         if(answer.length>size.maxChars)throw new Error('Context clarification exceeds answer size');
         onDecision?.({stage:'publication',source:'server-context',changed:true,reason});
         onDelta?.(answer,answer);
@@ -337,7 +339,6 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
           || process.env.CHAT_FACT_GUARD === '1' && mode !== TAROT_MODE && astroFactProblems(fixed,{question:message,chart}).length) {
           throw new Error('Local chat fallback failed answer validation');
         }
-        if (!truncated && chart?.calculated) fixed = illustrate(fixed,lightTopic);
         onDelta?.(fixed, fixed);
         onDecision?.({stage:'publication',source:'server-fallback',changed:true,reason:Object.keys(flags).filter(k=>flags[k]===true).join(',')||'validation'});
         return {answer:fixed,model:null,answerSource:'server-fallback',length,truncated,contextVersion:chatContext.version,groundedFallback:true,learningSuggested:false,...flags};
@@ -358,17 +359,17 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
       if(mode!==TAROT_MODE&&!withoutChart){
         const factTurn = excludesNatalReading(question)?null:natalFactTurn(message,history);
         const precise = factTurn&&natalFactReply(factTurn,chart,forecast);
-        if(precise)return publishContext(precise,'natal-fact-dialogue',null,factTurn.compact);
+        if(precise)return publishContext(precise,'natal-fact-dialogue',factTurn.compact);
         const fixed=foreignChartClarification(question,forecast,chart)??knownServiceReply(question)??unsupportedStrategyReply(question,chart,materials,history)??relationshipTimingReply(question)??uncertainNatalAnswer(chart,question);
         if(fixed)return publishContext(fixed,'context-contract');
         const dialogue = everydayDialogueAnswer({chart,message,history,length});
-        if(dialogue)return publishContext(dialogue,'everyday-dialogue',null,isBriefRevision(message));
-        const rest = !excludesNatalReading(question)&&restReading(chart,question,message,length,tone,serious);
+        if(dialogue)return publishContext(dialogue,'everyday-dialogue',isBriefRevision(message));
+        const rest = !excludesNatalReading(question)&&restReading(chart,question,message,length,tone,serious,history);
         if(rest)return publishContext(rest,'rest-reading');
         const definition = plainAscendantDefinition(question,message,length,history);
         if (definition) return {...publishContext(definition,'ascendant-definition'),learningSuggested:learningSignals && question===message};
-        const editorial = editorialReading({chart,question,message,length,history,tone});
-        if (editorial) return publishContext(editorial.text,'editorial-reading',editorial.exampleKind);
+        const editorial = editorialReading({chart,question,message,length,history,withIllustration});
+        if (editorial) return publishContext(editorial.text,'editorial-reading');
         const topicAnswer = conversationTopicAnswer(chart,question,length,history);
         if (topicAnswer) return publishContext(topicAnswer,'conversation-topic');
         if (history.length) {
@@ -379,17 +380,18 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
         const simplify = isMeaningClarification(message);
         const styleQuestion = (explainStyleChart || expand || simplify) && !applicationClarification(question) ? question.split('\nУточнение: ')[0] : message;
         if (simplify && asksForStrengths(styleQuestion) && chart?.subject?.kind === 'visitor') {
-          const text = strengthFollowUpAnswer(chart, isExampleFollowUp(message));
-          if (text) return publishContext(text, 'strength-follow-up','strengths');
+          const text = withIllustration('strengths', scene => strengthFollowUpAnswer(chart, exampleTurn, scene, requestsConversationExample(message)));
+          if (text) return publishContext(text, 'strength-follow-up');
         }
         const relationshipStyle = relationshipStyleTopic(styleQuestion);
         if (relationshipStyle && !chart?.partner) {
           const example = isExampleFollowUp(message);
-          const text = relationshipStyleAnswer(chart, relationshipStyle, styleQuestion, length, { explainChart: explainStyleChart, plain: simplify, example, previous: example ? previousAnswers.join('\n') : previousAnswers.at(-1) });
           const hasPlacement = chart?.relationship?.needs?.some(point =>
             ['moon','venus'].includes(point.key) && !chart.uncertainPositions?.includes(point.key));
           const kind = hasPlacement && !explainStyleChart ? relationshipStyle : null;
-          return publishContext(text, 'relationship-' + relationshipStyle,kind);
+          const text = withIllustration(kind, illustration => relationshipStyleAnswer(chart, relationshipStyle, styleQuestion, length,
+            { explainChart: explainStyleChart, plain:simplify, example, illustration, conversation:requestsConversationExample(message), previous:example ? previousAnswers.join('\n') : previousAnswers.at(-1) }));
+          return publishContext(text, 'relationship-' + relationshipStyle);
         }
         if (partnerTopic || chart?.relationship?.requireOverview && !chart.partner && !chart.partnerMissing) {
           const owner = chartSubject(chart?.subject ?? forecast?.subject);
@@ -405,7 +407,7 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
           }
           if (partnerTurn === 'partnership' && chart.relationship) {
             const text = groundedRelationshipAnswer(chart,length,'partnership',previousAnswers.at(-1));
-            return publishContext(text,'partnership-reading','partner');
+            return publishContext(text,'partnership-reading');
           }
           const priorUserIndex = history.findLastIndex(turn => turn.role === 'user');
           const followsChartReading = simplify && priorUserIndex >= 0
@@ -414,8 +416,8 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
           const initialPortrait = partnerTurn === 'portrait' && (isStandalonePersonFit(message) || /(?<!\p{L})мужик(?:а)?(?!\p{L})/iu.test(message));
           if (chart.relationship?.requireOverview && !applicationClarification(question) && (plainPartner || isElaborationFollowUp(message) && expand || initialPortrait)) {
             const style = isExampleFollowUp(message) ? 'example' : plainPartner ? 'plain' : 'normal';
-            const text = partnerConversationAnswer(chart, length, style, style === 'normal' ? previousAnswers.at(-1) : previousAnswers.join('\n'));
-            if (text) return publishContext(text, 'partner-conversation','partner');
+            const text = withIllustration('partner', scene => partnerConversationAnswer(chart, length, style, style === 'normal' ? previousAnswers.at(-1) : previousAnswers.join('\n'), scene, requestsConversationExample(message)));
+            if (text) return publishContext(text, 'partner-conversation');
           }
         }
         if((explainMeaning||isSimplificationRequest(message))&&!history.some(turn=>turn.role==='assistant'))return publishContext('Какую мысль нужно пояснить? Пришли фразу, и я объясню её простыми словами.','meaning-needs-context');
@@ -428,22 +430,22 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
           const standardTurn = question === message || expand || requestedStepCount(message) || /^\s*(?:а\s+)?по\s+(?:моей\s+)?карте[?.!…]*\s*$/iu.test(message);
           if (chart?.calculated && (plainCareer || standardTurn && standardCareerQuestion(question))
               && (career !== 'growth' || chart.calculated.angles?.mc || chart.calculated.positions?.mercury)) {
-            return publishContext(practicalIntentAnswer(chart,question,length),plainCareer ? 'plain-career' : 'calculated-career',career);
+            return publishContext(withIllustration(career, scene => practicalIntentAnswer(chart,question,length,scene)),plainCareer ? 'plain-career' : 'calculated-career');
           }
         }
         if(!forecast?.subject&&!chart?.partner&&!chart?.partnerMissing&&chart?.subject?.kind!=='selected'){
-          if (tone === 'playful' && isExampleFollowUp(message) && ['moneyStyle','moneyConfidence'].includes(intent)) {
-            const explanation = practicalIntentAnswer(chart,original,'short');
-            return publishContext(explanation,'practical-topic',intent);
+          if (exampleTurn && ['moneyStyle','moneyConfidence'].includes(intent)) {
+            const example = withIllustration(intent, scene => scene || practicalIntentAnswer(chart,original,'short'));
+            return publishContext(example,'practical-topic');
           }
           const standardQuestion=question===message ? message
             : expand&&isElaborationFollowUp(message)&&!applicationClarification(question) ? question.split('\nУточнение: ')[0] : '';
           const standardIntent=chatIntent(standardQuestion);
           const standardWork=standardIntent==='workfit'&&/^\s*какая\s+(?:работа|профессия)\s+мне\s+под(?:ходит|ойд[её]т)[.!?…]*\s*$/iu.test(standardQuestion);
           const standardMoney=['moneyStyle','moneyConfidence'].includes(standardIntent)&&/^\s*(?:какой\s+подход\s+к\s+деньгам\s+мне\s+ближе|как\s+мне\s+увереннее\s+обращаться\s+с\s+деньгами)[.!?…]*\s*$/iu.test(standardQuestion);
-          if(standardWork||standardMoney)return publishContext(practicalIntentAnswer(chart,standardQuestion,length),'practical-topic',standardIntent);
+          if(standardWork||standardMoney)return publishContext(practicalIntentAnswer(chart,standardQuestion,length),'practical-topic');
           if(length!=='detailed'&&asksForStrengths(message)&&chart?.calculated?.positions?.sun&&!chart.solarSignUncertain&&!chart.uncertainPositions?.includes('sun')){
-            return publishContext(groundedNatalAnswer(chart,message,length),'calculated-strengths','strengths');
+            return publishContext(withIllustration('strengths', scene => groundedNatalAnswer(chart,message,length,scene)),'calculated-strengths');
           }
         }
       }
@@ -498,7 +500,7 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
               : 'Возьми одно положение из chart и объясни его простыми словами.')
             : ''),
           prompt: chatPrompt({ message, history: mode === TAROT_MODE ? history : historyForQuestion(history, message), forecast, visitorName, visitorGender, length, materials, chart, mode,
-            tone:serious ? 'serious' : useExample && lightTopic ? 'playful' : tone }),
+            tone:serious ? 'serious' : tone }),
         }),
         // Also stops generation when the visitor presses Stop or leaves the page.
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,

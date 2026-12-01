@@ -1,6 +1,6 @@
 import {POINT_NAMES} from './astro-chart.js';
 import {SIGN_PREPOSITIONAL} from './anna-method.js';
-import {isElaborationFollowUp, isExampleFollowUp, isMeaningClarification, wantsNoAstroTerms} from './chat-topics.js';
+import {isElaborationFollowUp, isExampleFollowUp, isMeaningClarification, requestsConversationExample, wantsNoAstroTerms} from './chat-topics.js';
 import {requestedStepCount} from './chat-intent.js';
 import {asksForSingleIndicator} from './career-options.js';
 
@@ -81,6 +81,20 @@ const GROWTH_EXAMPLE = {
   Водолей:'Вместо долгого спора о новой идее можно собрать самый простой образец. Первый человек, который им воспользуется, даст команде больше материала для разговора.',
   Рыбы:'Когда задача звучит как «хочется чего-то тёплого», помогают два разных черновика. По тому, о каком из них человек заговорит подробнее, легче понять его запрос.',
 };
+const NEUTRAL_GROWTH_EXCHANGE = {
+  Овен:'На встрече коллега спрашивает: «Как сдвинуть проект с места?» — «Я возьму первый этап. Сегодня набросаю черновик, а завтра вместе решим, что менять».',
+  Телец:'«Сделаешь форму удобнее?» — «Давай уточним результат. Если человек сможет отправить заявку без инструкции, этого будет достаточно?»',
+  Близнецы:'«Я застреваю на третьем шаге инструкции». — «Покажи где. Я перепишу этот абзац и попрошу тебя пройти его ещё раз».',
+  Рак:'«Как прошёл первый рабочий день?» — «Почти час ушёл на поиск доступа». — «Покажешь где? Добавлю ссылку в первое письмо новичку».',
+  Лев:'«Что ты хочешь донести на презентации?» — «Почему меняем порядок работы. В конце спрошу, какие вопросы у команды остались».',
+  Дева:'«Заявки снова возвращаются». — «Давай возьмём одну и пройдём все шаги. Найдём место, где ошибка повторяется».',
+  Весы:'«Мне важен срок, а дизайнеру нужна ещё неделя». — «Что точно должно войти в первый вариант? Сверим это с дизайнером и выберем посильный объём».',
+  Скорпион:'«Почему заказы пропадают именно вечером?» — «Есть две версии. Сравним журнал отправки с журналом приёма за один и тот же час».',
+  Стрелец:'«Зачем сейчас переносить адреса?» — «Чтобы курьер видел изменения до выезда. Давай покажу одну доставку, где это пригодится».',
+  Козерог:'«Начнём монтаж в четверг?» — «Согласование обычно занимает два дня. Давай отправим макет в понедельник и оставим среду на исправления».',
+  Водолей:'«Как понять, нужен ли новый экран?» — «Соберу один простой вариант. Дадим его коллеге и посмотрим, получится ли сделать заказ».',
+  Рыбы:'«Хочется чего-то уютного». — «Я покажу два эскиза. Расскажешь, в каком узнаёшь настроение, которое хотелось передать?»',
+};
 const GROWTH_RESULT = {
   Овен:'раньше команда ждала решения до следующего созвона, а теперь уже есть черновик, который можно обсудить',
   Телец:'раньше коллеги могли по-разному понимать слово «готово», а теперь оба могут по одной детали сказать, что работа удалась',
@@ -96,7 +110,7 @@ const GROWTH_RESULT = {
   Рыбы:'человек узнаёт свой замысел в черновике и может назвать конкретную деталь, которую хочет изменить',
 };
 
-function careerPoint(chart) {
+export function careerPoint(chart) {
   const facts = chart?.calculated;
   if (!facts || chart.partner || chart.partnerMissing) return null;
   if (facts.angles?.mc?.sign) return {key:'mc', sign:facts.angles.mc.sign};
@@ -135,7 +149,7 @@ export function careerReadingProblem(answer, chart, message, kind) {
     && /запиши[^.!?]{0,35}(?:какие )?задачи|какие задачи тебе интересно делать|сравни два возможных занятия/iu.test(answer);
 }
 
-export function careerReading(chart, message, length, kind) {
+export function careerReading(chart, message, length, kind, illustration = '') {
   const point = careerPoint(chart);
   if (!point || !EXAMPLES[point.sign]) return null;
   const [theme,rolePair,trial] = EXAMPLES[point.sign];
@@ -152,6 +166,11 @@ export function careerReading(chart, message, length, kind) {
   const mars = chart.calculated.positions?.mars;
   const action = mars && !chart.uncertainPositions?.includes('mars') ? ACTION_STYLE[mars.sign] : null;
   if (isExampleFollowUp(lastQuestion) && !count) {
+    if (illustration) return illustration;
+    if (requestsConversationExample(lastQuestion)) {
+      if (kind === 'growth') return NEUTRAL_GROWTH_EXCHANGE[point.sign];
+      return 'Коллега спрашивает: «Какую задачу хочется взять на пробу?» — «Мне было бы интересно '+trial+'. Договоримся, когда посмотрим, что получилось?»';
+    }
     if (kind === 'growth') return 'Допустим, предстоит ' + trial + '. Можно выбрать один момент, где полезно ' + GROWTH_SKILL[point.sign] + ', и попросить коллегу заметить, что поменялось.';
     if (kind === 'careerChart') return SIMPLE_EXAMPLE[point.sign];
     return `Допустим, нужно ${trial}.` + (action ? ` Для начала можно ${action}.` : ' Когда будет готов первый вариант, можно показать его тому, кому он нужен, и узнать, что стоит изменить.');
@@ -165,12 +184,14 @@ export function careerReading(chart, message, length, kind) {
     if (kind === 'careerChart') return `По карте здесь можно присмотреться к задачам, где нужно ${theme}. В обычный рабочий день это может означать, например, ${trial}.`;
     return kind === 'growth' ? 'Смысл в том, чтобы ' + GROWTH_SKILL[point.sign] + '. Вот по чему это заметно: ' + GROWTH_RESULT[point.sign] + '.' : SIMPLE_EXAMPLE[point.sign];
   } else if (kind === 'careerChart' && !count) {
+    if (length === 'medium' && illustration) intro += ' ' + illustration;
     intro += fact;
     if (length !== 'short' && action && point.key !== 'mars') {
       intro += plain ? ` По ходу дела можно ${action}.` : ` А Марс ${signLocation(mars.sign)} даёт подсказку уже про сам процесс. Здесь может быть удобно ${action}.`;
-    } else intro += ` Например, можно ${trial}.`;
+    } else if (length !== 'medium' || !illustration) intro += ` Например, можно ${trial}.`;
   } else if (kind === 'growth' && !count) {
-    intro += ' ' + GROWTH_EXAMPLE[point.sign] + fact;
+    const example = length === 'medium' && illustration ? illustration : GROWTH_EXAMPLE[point.sign];
+    intro += ' ' + example + fact;
   } else if (kind === 'workfit' && length === 'detailed' && !count) {
     intro = `Представь обычный вторник на такой работе. ${WORKDAY[point.sign]}\n\nС похожими задачами сталкиваются ${roles}.` + fact
       + ` Для начала можно ${trial}.` + (selected ? ' Потом можно обсудить, какую часть хотелось бы повторить.' : ' Что в этом примере хочется взять на себя?');
@@ -180,6 +201,7 @@ export function careerReading(chart, message, length, kind) {
       `Посмотри, как проводят свой день ${roles}. Обоим приходится ${theme}.`, selected ? `Для пробы можно предложить ${trial}.` : `Попробуй ${trial}.`,
       selected ? 'Потом можно обсудить, какую часть этой работы хотелось бы повторить.' : 'А после спроси себя, за какую часть дела хочется взяться ещё раз.', 'Узнай у специалиста, часто ли ему даются такие задачи.', 'Сравни это с днём человека в другой роли.',
     ];
+    if (!count && length === 'medium' && illustration) actions[0] = 'Так работают, например, ' + roles + '. ' + illustration;
     if (count) {
       actions[0] = kind === 'growth' ? `Выбери одну задачу, где можно ${GROWTH_SKILL[point.sign]}.` : `Посмотри, чем занимаются ${roles}.`;
       if (kind === 'growth') {

@@ -320,6 +320,7 @@ test('valid numbered actions cannot publish a copied instruction header',async()
  const{chart}=chartContext(profile,message,new Date(),{history});const result=await chat.answer({message,history,chart,forecast:null});
  assert.equal(calls,2);assert.equal(hasInstructionEcho(result.answer),false);assert.equal((result.answer.match(/(?:^|\n)\s*\d+[.)]\s+/gu)??[]).length,3);
  assert.equal(hasInstructionEcho('Сначала запиши расходы и сравни их с планом.'),false);
+ assert.equal(hasInstructionEcho('Можно взять пример из жизни. Не шути над человеком и его чувствами. Данные карты, честность и длина ответа остаются обязательными.'),true);
  assert.equal(hasInstructionEcho('Сначала ответь по делу и приведи пример из своего опыта.'),false);
  assert.equal(hasInstructionEcho('Фраза «Сначала ответь по делу» означает просьбу отвечать кратко.'),false);
 });

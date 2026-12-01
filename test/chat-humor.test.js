@@ -45,7 +45,7 @@ function addTurn(history, question, reply) {
   history.push({ role: 'user', content: question }, { role: 'assistant', content: reply });
 }
 
-test('ordinary calculated answers use one light example that belongs to the question', async () => {
+test('ordinary readings illustrate the point at most once and keep their calculated basis', async () => {
   for (const [question, kind] of [
     [work, 'workfit'], ['Кто мне подходит?', 'partner'],
     ['Какие у меня сильные стороны?', 'strengths'], ['Какой подход к деньгам мне ближе?', 'moneyStyle'],
@@ -55,6 +55,30 @@ test('ordinary calculated answers use one light example that belongs to the ques
     assert.ok(hasLightExample(text), question);
     assert.equal(topicExamples(text, kind, chart).length, 1, question);
   }
+});
+
+test('the Aquarius illustration belongs to the first strength and ends before the Mercury reading', async () => {
+  const birthProfile={...profile,birthDate:'1991-02-01',birthTime:'12:00',birthUtc:'1991-02-01T09:00:00Z'};
+  const question='Какие у меня сильные стороны?';
+  const first=await answer(question,{birthProfile});
+  const [scene]=topicExamples(first.text,'strengths',first.chart);
+  assert.ok(scene);
+  assert.match(scene,/«[^»]+»/u);
+  assert.ok(first.text.indexOf('Солнцем в Водолее') < first.text.indexOf(scene));
+  assert.ok(first.text.indexOf(scene) < first.text.indexOf('Меркурий в Козероге'));
+  assert.doesNotMatch(first.text,/календарь|Что тогда помогло\?/u);
+  const history=[];
+  addTurn(history,question,first.text);
+  const next=await answer('Приведи ещё один шуточный пример',{history,birthProfile});
+  const [other]=topicExamples(next.text,'strengths',next.chart);
+  assert.ok(other && other!==scene);
+  assert.ok(next.text.endsWith(other));
+  assert.doesNotMatch(next.text,/Например, вот как может выглядеть|календарь|браузер/u);
+  addTurn(history,'Приведи ещё один шуточный пример',next.text);
+  const third=await answer('А ещё один пример?',{history,birthProfile});
+  addTurn(history,'А ещё один пример?',third.text);
+  const fourth=await answer('Ещё один пример',{history,birthProfile});
+  assert.notEqual(fourth.text,third.text);
 });
 
 test('consecutive turns pause the humor and an explicit request gives a fresh example on the same topic', async () => {
@@ -107,6 +131,17 @@ test('recent distress and a health emergency suppress light examples even in pla
   const crisis = await answer('У меня сильная боль в груди, что мне делать?', { tone: 'playful' });
   assert.ok(crisis.result.urgentHealth);
   assert.equal(hasLightExample(crisis.text), false);
+});
+
+test('a serious example of a conversation keeps the topic and gives the speakers actual lines', async () => {
+  for (const question of ['Какие у меня сильные стороны?',work,'Что поможет мне расти в профессии?','Кто мне подходит?','Что для меня важно в отношениях?','Какой подход к деньгам мне ближе?']) {
+    const first = await answer(question);
+    const history = [];
+    addTurn(history,question,first.text);
+    const reply = await answer('А теперь без шуток, на примере разговора', {history});
+    assert.match(reply.text,/«[^»]+»[\s\S]*«[^»]+»/u,question);
+    assert.equal(hasLightExample(reply.text),false,question);
+  }
 });
 
 test('relationship needs and care illustrate the same reliable placement as the reading', async () => {

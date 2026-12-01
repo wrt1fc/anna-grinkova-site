@@ -257,12 +257,12 @@ export function uncertainNatalAnswer(chart, question) {
     names.length ? `${names.join(', ')}: знак может меняться в течение этого дня. Без времени рождения не буду называть одно точное положение.` : '',
     'Уточни время рождения в личном кабинете, если оно известно.'].filter(Boolean).join(' ');
 }
-export function groundedNatalAnswer(chart, message, length='medium') {
+export function groundedNatalAnswer(chart, message, length='medium', illustration='') {
   const facts=chart?.calculated;
   if (!facts?.positions) return 'Заполни дату, время (если известно) и место рождения в личном кабинете — тогда можно будет разобрать твою карту.';
   const uncertain = new Set([...(chart.uncertainPositions ?? []), ...(chart.solarSignUncertain ? ['sun'] : [])]);
   const safeFacts = {...facts, positions:Object.fromEntries(Object.entries(facts.positions).filter(([key]) => !uncertain.has(key)))};
-  if (/сильн\p{L}*\s+сторон|талант|способност/iu.test(message)) return groundedStrengths(safeFacts, length, chart.subject?.kind==='selected');
+  if (/сильн\p{L}*\s+сторон|талант|способност/iu.test(message)) return groundedStrengths(safeFacts, length, chart.subject?.kind==='selected', illustration);
   if (/тревог|тревож|выгор|устал|восстанов|отдых/iu.test(message)) return groundedSupport(safeFacts);
   const keys=Object.keys(MEANINGS).filter(key=>new RegExp(FORMS[key],'iu').test(message));
   if (length==='detailed' && keys.length===1 && keys[0]==='moon' && safeFacts.positions.moon) {
@@ -354,13 +354,30 @@ const STRENGTH_EXAMPLES = {
   Рыбы: 'Друг отвечает «всё нормально», но говорит тише обычного. Можно дать ему время, а потом спросить, хочется ли поговорить или просто вместе прогуляться.',
 };
 
-export function strengthFollowUpAnswer(chart, withExample) {
+const strengthDialogues = {
+  Овен:'«Мы пока только обсуждаем идею. С чего начать?» — «Дай мне полчаса на первый образец, и посмотрим вместе».',
+  Телец:'«Мы когда-нибудь закончим эту полку?» — «Сегодня соберём одну секцию. Если она встанет ровно, завтра соберём вторую».',
+  Близнецы:'«Я потерялся в переписке. О чём мы договорились?» — «Сейчас соберу три решения в одно сообщение».',
+  Рак:'«Я здесь впервые и пока никого не знаю». — «Пойдём со мной. Я покажу, где мы сидим, и познакомлю тебя с ребятами».',
+  Лев:'«Кто покажет заказчику наш макет?» — «Я покажу. Объясню, зачем мы выбрали этот вариант, и запишу замечания».',
+  Дева:'«Почему заказы иногда уходят без номера квартиры?» — «Это поле в форме почти не видно. Перенесём его рядом с адресом и проверим».',
+  Весы:'«Мне хочется встретиться в тихом месте, а Саше хочется гулять». — «Тогда как насчёт прогулки до маленького кафе у парка?»',
+  Скорпион:'«Почему в конце недели не сходятся цифры?» — «Давай найдём первый день, когда появился разрыв. Тогда поймём, где искать».',
+  Стрелец:'«Какую часть проекта показать первой?» — «А что человек должен понять после нашей встречи? С этого и начнём».',
+  Козерог:'«Мы успеем всё к переезду?» — «Давай по порядку. Сегодня закажем коробки, завтра разберём книги, а в субботу останется только погрузить».',
+  Водолей:'«Как собрать идеи, если на встрече все перебивают друг друга?» — «А если каждый сначала напишет одну идею в общий документ? Потом обсудим их по очереди».',
+  Рыбы:'«Я не могу объяснить, что меня смущает в этом рисунке». — «Он выглядит как пустая комната. Может, хочется добавить что-то живое?»',
+};
+
+export function strengthFollowUpAnswer(chart, withExample, illustration='', conversation=false) {
   if (!chart?.calculated?.positions || chart.partner || chart.partnerMissing || chart.subject?.kind === 'unknown') return null;
   const point = ['sun', 'mercury'].find(key => !chart.uncertainPositions?.includes(key)
     && !(key === 'sun' && chart.solarSignUncertain) && STRENGTH_EXAMPLES[chart.calculated.positions[key]?.sign]);
   if (!point) return null;
   const sign = chart.calculated.positions[point].sign;
-  return withExample ? `Например, вот как может выглядеть умение ${STRENGTHS[sign]}. ${STRENGTH_EXAMPLES[sign]}`
+  const scene = illustration || (conversation ? strengthDialogues[sign] : '');
+  return withExample && scene ? `Вот как может проявиться умение ${STRENGTHS[sign]}. ${scene}`
+    : withExample ? `Например, вот как может выглядеть умение ${STRENGTHS[sign]}. ${STRENGTH_EXAMPLES[sign]}`
     : `Речь об умении ${STRENGTHS[sign]}.`;
 }
 
@@ -399,7 +416,7 @@ export function natalOverviewAnswer(chart, question, message, length='medium') {
     : '\n\nВспомни похожий момент из своей жизни. Что в нём особенно тебя увлекло? Иногда любимая часть дела занимает всего пять минут, но именно ради неё хочется продолжать.';
   return opening+' Например, вот как это может выглядеть. '+example+mood;
 }
-function groundedStrengths(facts, length, selected) {
+function groundedStrengths(facts, length, selected, illustration) {
   const sun = facts.positions.sun;
   const strength = STRENGTHS[sun?.sign];
   const mercury = facts.positions.mercury;
@@ -413,6 +430,9 @@ function groundedStrengths(facts, length, selected) {
   const another = strength && second && second !== strength
     ? ` Ещё может получаться ${second}. Такое прочтение даёт Меркурий в ${SIGN_PREPOSITIONAL[mercury.sign]}, когда речь об общении и учёбе.`
     : '';
+  if (strength && illustration && length === 'medium') {
+    return opening + ' ' + illustration + (another ? '\n\n' + another.trimStart() : '');
+  }
   if (selected) {
     const example = 'Посмотри, проявлялось ли это в обычной жизни. Например, в разговоре с близкими или в деле, где нужно с кем-то договориться. Можно вспомнить пару ситуаций и сравнить, что помогло в каждой. Так яснее, какие навыки у этого человека уже есть и в каких занятиях они пригодятся.';
     return length==='detailed' ? opening + another + '\n\n' + example : opening + another;

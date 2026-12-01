@@ -138,11 +138,11 @@ const DETAILED_PRACTICAL = {
   ],
 };
 
-export function practicalIntentAnswer(chart, message, length) {
+export function practicalIntentAnswer(chart, message, length, illustration='') {
   const intent = chatIntent(message);
   const career = careerReadingKind(message);
   if (career) {
-    const reading = careerReading(chart, message, length, career);
+    const reading = careerReading(chart, message, length, career, illustration);
     if (reading) return reading;
     if (career === 'careerChart') return 'Чтобы посмотреть работу по натальной карте, добавь дату и город рождения в профиле. Если известно время, укажи и его — тогда можно будет посмотреть профессиональное направление подробнее.';
   }
