@@ -4,10 +4,37 @@ import {chartContext} from '../server/chat-grounding.js';
 import {conversationTopicAnswer, incomeConversationAnswer} from '../server/chat-explanation.js';
 import {careerReading} from '../server/career-reading.js';
 import {careerOptions} from '../server/career-options.js';
+import {lightExampleFor} from '../server/chat-light-examples.js';
+import {partnerConversationAnswer,relationshipStyleAnswer} from '../server/relationship-context.js';
 import {asksForMeaning, chatTurnFormat, groundingQuestion} from '../server/chat-topics.js';
 
 const profile = {birthUtc:'2002-10-09T00:02:00Z',birthTime:'04:02',birthLatitude:55.75,birthLongitude:37.62};
 const now = new Date('2026-11-29T16:00:00Z');
+
+test('a neutral dialogue illustrates the calculated job skill and a second playful one stays on that skill',()=>{
+  const chart={calculated:{angles:{mc:{sign:'Овен'}},positions:{}}};
+  const message='Что поможет мне расти в профессии?\nУточнение: Покажи это на примере разговора';
+  const normal=careerReading(chart,message,'medium','growth');
+  assert.match(normal,/«[^»]+»\s*—\s*«[^»]+»/u);
+  assert.match(normal,/первый этап/iu);
+  const first=lightExampleFor({kind:'growth',chart});
+  const second=lightExampleFor({kind:'growth',chart,previousExamples:[first]});
+  for(const scene of [first,second])assert.match(scene,/первый шаг|с чего начн[её]м/iu);
+  assert.notEqual(first,second);
+  assert.equal(lightExampleFor({kind:'growth',chart,previousExamples:[first,second]}),'');
+});
+
+test('selected partner, needs and care can be illustrated in speech while respecting their distinct placements',()=>{
+  const chart={subject:{kind:'selected',gender:'male',relation:'partner'},relationship:{seventhHouse:{sign:'Козерог'},
+    needs:[{key:'venus',sign:'Скорпион'},{key:'moon',sign:'Телец'}]}};
+  const partner=partnerConversationAnswer(chart,'medium','example','','',true);
+  const needs=relationshipStyleAnswer(chart,'needs','Что для него важно в отношениях?','medium',{example:true,conversation:true});
+  const care=relationshipStyleAnswer(chart,'care','Как он выражает заботу?','medium',{example:true,conversation:true});
+  for(const reply of [partner,needs,care])assert.match(reply,/«[^»]+»\.?\s*—\s*«[^»]+»/u);
+  assert.match(partner,/заранее/iu);
+  assert.match(needs,/между нами/iu);
+  assert.match(care,/ужин/iu);
+});
 function advance(history, message, subject) {
   const {chart} = chartContext(profile, message, now, {history,subject});
   const topic = groundingQuestion(message,history);

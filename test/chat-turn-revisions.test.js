@@ -25,13 +25,13 @@ test('an illustration and a sober short restatement use the same chart without r
 
 test('example refinements preserve the subject and only an explicit joke asks for playful tone',()=>{
  const history=[{role:'user',content:rest},{role:'assistant',content:'Можно немного побыть в тишине.'}];
- for(const phrase of ['Приведи ещё один шуточный пример','Можно ещё один смешной пример в диалоге?','А ещё один пример?','Можно такой пример в диалоге?','Покажи это на примере разговора','Приведи другой бытовой пример']){
+ for(const phrase of ['Приведи ещё один шуточный пример','Можно ещё один смешной пример в диалоге?','А ещё один пример?','А есть ещё пример?','Можно такой пример в диалоге?','Покажи это на примере разговора','Приведи другой бытовой пример']){
    const turn=chatTurnFormat(phrase,history,'medium');
    assert.equal(turn.tone,/шуточн|смешно/iu.test(phrase)?'playful':undefined,phrase);
    assert.ok(isExampleFollowUp(turn.message),phrase);
    assert.ok(groundingQuestion(phrase,history).startsWith(rest+'\nУточнение: '),phrase);
  }
- for(const phrase of ['А ещё один пример про семейный бюджет?','Приведи ещё один шуточный пример о работе','Покажи это на примере разговора с заказчиком о скидке']){
+ for(const phrase of ['А ещё один пример про семейный бюджет?','Есть ещё пример оформления резюме?','Приведи ещё один шуточный пример о работе','Покажи это на примере разговора с заказчиком о скидке']){
    assert.equal(groundingQuestion(phrase,history),phrase);
  }
 });
