@@ -206,7 +206,7 @@ const moneyConversations = {
   },
 };
 
-function moneyHabits(chart, kind, length, {plain,byChart,previous,illustration='',example=false,conversation=false}) {
+function moneyHabits(chart, kind, length, {plain,byChart,previous,illustration='',example=false}) {
   const cusp = chart.calculated.houseRulers?.find(h => h.house === 2);
   const element = elementOf(cusp?.sign);
   const style = budgetStyles[element];
@@ -217,8 +217,7 @@ function moneyHabits(chart, kind, length, {plain,byChart,previous,illustration='
     : style ? 'Например, можно ' + style[1] + '.' : 'Например, можно сначала отделить сумму на обязательные платежи, а остальное оставить на неделю.';
   const simple = confidence ? 'Допустим, до пятницы свободно три тысячи, а наушники стоят две. Хватит ли оставшейся тысячи на эти дни? С таким вопросом легче решить, покупать сейчас или подождать.' : scene;
   const next = confidence ? 'Можно заранее выбрать сумму, в пределах которой покупку удобно решать сразу. Если вещь стоит дороже, оставить себе вечер на раздумье.' : 'После первой недели стоит посмотреть, какие расходы было легко предвидеть. Для остальных удобно оставить небольшую свободную сумму.';
-  if (conversation && !byChart) return illustration || moneyConversations[kind][element] || moneyConversations[kind].general;
-  if (example && !byChart) return illustration || (previous?.includes(scene) ? next : scene);
+  if (example && !byChart) return illustration || moneyConversations[kind][element] || moneyConversations[kind].general;
   if (plain && !byChart) return previous?.includes(simple) ? next : simple;
   const lead = confidence ? `${who} может быть проще решать, покупать ли вещь, когда уже ясно, сколько останется после покупки и хватит ли на обязательные платежи.`
     : style ? `${who} может подойти привычка ${style[0]}.` : 'Начать можно с двух способов: заранее разложить деньги по категориям или оставить общий лимит на неделю.';
@@ -240,6 +239,19 @@ function moneyHabits(chart, kind, length, {plain,byChart,previous,illustration='
 }
 
 const selfWords = /(?<!\p{L})(?:я|мне|меня|мой|мои|моей)(?!\p{L})/iu;
+function precedingMoneyRelation(money, history) {
+  if (!money?.example || money.owner !== 'selected') return null;
+  for (let i=history.length-1; i>=0; i--) {
+    const turn=history[i];
+    if (turn.role !== 'user') continue;
+    const previous=moneyReadingRequest(turn.content);
+    if (previous) {
+      if (previous.owner !== money.owner || previous.gender !== money.gender) break;
+      if (previous.relation) return previous.relation;
+    } else if (!isMeaningClarification(turn.content) && !isElaborationFollowUp(turn.content)) break;
+  }
+  return null;
+}
 export function editorialReading({chart, question, message, length='medium', history=[], withIllustration=(_kind, render)=>render('')}) {
   const original = question.split('\nУточнение: ')[0];
   const money = moneyReadingRequest(original);
@@ -249,7 +261,8 @@ export function editorialReading({chart, question, message, length='medium', his
   if (chart?.subject?.kind === 'unknown') return {text:'Выбери карту человека, о котором идёт речь, и я разберу этот вопрос.'};
   if (selected && entry.owner === 'visitor' && (money || selfWords.test(original))) return {text:'Сейчас открыта карта другого человека. Для ответа о себе выбери «Моя карта».'};
   if (!selected && entry.owner === 'selected') return {text:'Для ответа об этом человеке выбери его карту в разделе «Близкие люди».'};
-  if (money && selected && (money.gender && money.gender !== chart.subject.gender || money.relation && money.relation !== chart.subject.relation)) {
+  const relation=money?.relation || precedingMoneyRelation(money,history);
+  if (money && selected && (money.gender && money.gender !== chart.subject.gender || relation && relation !== chart.subject.relation)) {
     return {text:'Выбери карту того человека, о котором спрашиваешь, в разделе «Близкие люди».'};
   }
   if (selected && entry.owner === 'selected' && chart.subject.gender) {
@@ -266,7 +279,7 @@ export function editorialReading({chart, question, message, length='medium', his
   // to the route which handles that instruction.
   if (requestedStepCount(question) || follow && !plain && !isElaborationFollowUp(message) && !byChart) return null;
   const id = entry.id;
-  if (!chart?.calculated) return money ? {text:'Чтобы посмотреть это по карте, добавь дату и город рождения в выбранном профиле.'} : null;
+  if (!chart?.calculated) return money?.owner === 'selected' ? {text:'Чтобы посмотреть это по карте, добавь дату и город рождения в выбранном профиле.'} : null;
   const previous = history.findLast(turn => turn.role === 'assistant')?.content;
   if (id === 'work-0' || id === 'work-2') {
     // The existing route owns standard work and growth turns and their follow-ups.
@@ -297,7 +310,7 @@ export function editorialReading({chart, question, message, length='medium', his
   if (id === 'money-0' || id === 'money-2' || id === 'general-4') {
     const kind = id === 'money-2' ? 'moneyConfidence' : 'moneyStyle';
     return {text:withIllustration(byChart ? null : kind, illustration =>
-      moneyHabits(chart,kind,length,{plain,byChart,previous,example,illustration,conversation}))};
+      moneyHabits(chart,kind,length,{plain,byChart,previous,example,illustration}))};
   }
   const row = (selected && entry.owner === 'selected' ? selectedReadings[id] : null) ?? readings[id];
   if (!row) return null;

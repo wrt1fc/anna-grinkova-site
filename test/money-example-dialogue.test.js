@@ -68,3 +68,20 @@ test('a budget question naming a partner and a request about his money keep that
     assert.doesNotMatch(answer,/второй дом|конверт/iu);
   }
 });
+
+test('a polite example request keeps the named partner across an uncompleted profile switch', async () => {
+  const topic='Какой подход к деньгам ближе моему партнёру?';
+  const history=[{role:'user',content:topic},{role:'assistant',content:'Выбери карту того человека, о котором спрашиваешь.'}];
+  for (const [pronoun,subject,expected] of [
+    ['его',{relation:'sibling',gender:'male'},/выбери.*карту/iu],
+    ['её',{relation:'partner',gender:'male'},/выбери.*карту/iu],
+    ['его',null,/выбери.*карту/iu],
+    ['его',{relation:'partner',gender:'male'},/«[^»]+»\s*—\s*«[^»]+»/u],
+  ]) {
+    const message=`А можно ещё один пример про ${pronoun} отношение к деньгам, пожалуйста?`;
+    assert.equal(groundingQuestion(message,history),message);
+    const {chart}=chartContext(profile,message,date,{subject,history});
+    const {answer}=await writer.answer({message,history,chart,forecast:null,length:'medium'});
+    assert.match(answer,expected);
+  }
+});

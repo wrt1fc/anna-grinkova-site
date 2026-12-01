@@ -56,11 +56,12 @@ const ON_AN_EXAMPLE = /^(?:(?:объясни|поясни|покажи|можн�
 const GIVE_AN_EXAMPLE = /^(?:(?:дай|приведи|покажи|можно|есть|можешь\s+(?:привести|дать|показать))\s+)?(?:(?:ещ[её](?:\s+один)?|другой|такой)\s+)?(?:(?:простой|конкретный|обычный|бытовой)\s+)?пример(?:\s+(?:в\s+(?:диалоге|переписке)|разговора|диалога|переписки))?$/iu;
 const MONEY_EXAMPLE_OWNER = /\s+про\s+(его|е[её]|мо[её]|мой)\s+(?:отношение|подход)\s+к\s+деньгам$/iu;
 const MONEY_DATIVE = /^(?:(?:какой\s+подход|какое\s+отношение)\s+к\s+деньгам\s+(?:(?:ближе|подходит)\s+(.+)|(.+)\s+(?:ближе|подходит))|как\s+(.+)\s+увереннее\s+обращаться\s+с\s+деньгами)$/iu;
-const moneyTopicText = message => message.trim().replace(/^(?:а|и|ну)\s+/iu,'').replace(/[.!?…]+$/u,'').trim();
+const exampleTopicText = message => String(message).trim().replace(/^(?:а|и|ну)\s+/iu,'')
+  .replace(/(?:\s+из\s+жизни)?(?:\s*,?\s*пожалуйста)?[.!?…]*$/iu,'').trim();
 
 // An example that explicitly names the subject and the topic can start a new conversation.
 export function moneyReadingRequest(message) {
-  const text = moneyTopicText(message);
+  const text = exampleTopicText(message);
   const named = MONEY_EXAMPLE_OWNER.exec(text);
   const example = Boolean(named && GIVE_AN_EXAMPLE.test(text.slice(0,named.index)));
   const match = !example && MONEY_DATIVE.exec(text);
@@ -74,8 +75,7 @@ export function moneyReadingRequest(message) {
   return null;
 }
 export function isExampleFollowUp(message) {
-  const text = String(message).trim().replace(/^(?:а|и|ну)\s+/iu, '')
-    .replace(/(?:\s+из\s+жизни)?(?:\s*,?\s*пожалуйста)?[.!?…]*$/iu, '').trim();
+  const text = exampleTopicText(message);
   return ON_AN_EXAMPLE.test(text) || GIVE_AN_EXAMPLE.test(text) || moneyReadingRequest(text)?.example === true;
 }
 export const requestsConversationExample = message => isExampleFollowUp(message) && /диалог|разговор|переписк/iu.test(message);
