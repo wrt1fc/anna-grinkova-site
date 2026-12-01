@@ -54,16 +54,36 @@ export const isSimplificationRequest=message=>/^\s*(?:(?:а|и|ну)\s+)?(?:ес
 export const wantsNoAstroTerms=message=>/по[-\s]простому|обычными\s+словами|без\s+(?:астрологическ\p{L}*\s+)?(?:терминов|сложных\s+слов|домов|планет|знаков|названий\s+(?:планет|знаков))|не\s+(?:называй|используй|упоминай)[^.!?]{0,30}(?:термин|названи\p{L}*\s+планет|планет|знак|дома|домов)/iu.test(message);
 const ON_AN_EXAMPLE = /^(?:(?:объясни|поясни|покажи|можно|если|можешь(?:\s+(?:объяснить|пояснить|показать))?)\s+(?:это\s+)?)?на\s+(?:(?:простом|конкретном|обычном|бытовом)\s+)?примере(?:\s+(?:разговора|диалога|переписки))?$/iu;
 const GIVE_AN_EXAMPLE = /^(?:(?:дай|приведи|покажи|можно|есть|можешь\s+(?:привести|дать|показать))\s+)?(?:(?:ещ[её](?:\s+один)?|другой|такой)\s+)?(?:(?:простой|конкретный|обычный|бытовой)\s+)?пример(?:\s+(?:в\s+(?:диалоге|переписке)|разговора|диалога|переписки))?$/iu;
+const MONEY_EXAMPLE_OWNER = /\s+про\s+(его|е[её]|мо[её]|мой)\s+(?:отношение|подход)\s+к\s+деньгам$/iu;
+const MONEY_DATIVE = /^(?:(?:какой\s+подход|какое\s+отношение)\s+к\s+деньгам\s+(?:(?:ближе|подходит)\s+(.+)|(.+)\s+(?:ближе|подходит))|как\s+(.+)\s+увереннее\s+обращаться\s+с\s+деньгами)$/iu;
+const moneyTopicText = message => message.trim().replace(/^(?:а|и|ну)\s+/iu,'').replace(/[.!?…]+$/u,'').trim();
+
+// An example that explicitly names the subject and the topic can start a new conversation.
+export function moneyReadingRequest(message) {
+  const text = moneyTopicText(message);
+  const named = MONEY_EXAMPLE_OWNER.exec(text);
+  const example = Boolean(named && GIVE_AN_EXAMPLE.test(text.slice(0,named.index)));
+  const match = !example && MONEY_DATIVE.exec(text);
+  if (!example && !match) return null;
+  const who = (example ? named[1] : match[1] ?? match[2] ?? match[3]).toLowerCase();
+  const id = match && match[3] ? 'money-2' : 'money-0';
+  if (/^(?:мне|мой|мо[её])$/u.test(who)) return {id,owner:'visitor',example};
+  if (/^(?:ему|его|ей|е[её])$/u.test(who)) return {id,owner:'selected',gender:/^(?:ему|его)$/u.test(who)?'male':'female',example};
+  if (/^(?:(?:моему|нашему)\s+)?(?:партн[её]ру|мужу|супругу)$/u.test(who)) return {id,owner:'selected',relation:'partner',gender:'male',example};
+  if (/^(?:(?:моей|нашей)\s+)?(?:партн[её]рше|партн[её]рке|жене|супруге)$/u.test(who)) return {id,owner:'selected',relation:'partner',gender:'female',example};
+  return null;
+}
 export function isExampleFollowUp(message) {
   const text = String(message).trim().replace(/^(?:а|и|ну)\s+/iu, '')
     .replace(/(?:\s+из\s+жизни)?(?:\s*,?\s*пожалуйста)?[.!?…]*$/iu, '').trim();
-  return ON_AN_EXAMPLE.test(text) || GIVE_AN_EXAMPLE.test(text);
+  return ON_AN_EXAMPLE.test(text) || GIVE_AN_EXAMPLE.test(text) || moneyReadingRequest(text)?.example === true;
 }
 export const requestsConversationExample = message => isExampleFollowUp(message) && /диалог|разговор|переписк/iu.test(message);
 export const asksForMeaning=message=>isExampleFollowUp(message)||/^\s*(?:(?:а|и|ну)\s+)?(?:(?:(?:что|ч[еёо])\s+это|это\s+(?:что|ч[еёо]))\s+(?:значит|зачит|хначит|означает)|что\s+имеется\s+в\s+виду|как\s+это\s+понять|объясни(?:\s+это)?|как\s+это\s+выглядит\s+на\s+практике)(?:\s+простыми\s+словами)?[.!?…]*\s*$/iu.test(message);
 export const isNatalOverview=message=>/^\s*что\s+(?:самое\s+)?(?:главное|важное)\s+в\s+моей\s+(?:натальной\s+)?карте[.!?…]*\s*$/iu.test(message);
 export function asksForStrengths(message) {
   const subject=message.trim().replace(/[.!?…]+$/u,'').trim()
+    .replace(/^мне\s+(?:(?:сейчас|очень|немного|так)\s+)*(?:тревожно|неспокойно)(?:\s+из-за\s+[^,.!?\n]{1,60})?\s*[,!.]\s*/iu,'')
     .replace(/^(?:(?:а|и|ну|теперь|тогда)\s*,?\s+)+/iu,'')
     .replace(/\s+по\s+(?:моей\s+)?(?:натальной\s+)?карте$/iu,'');
   return /^(?:(?:какие\s+(?:у\s+меня\s+)?|(?:расскажи\s+)?про\s+)(?:мои\s+)?сильные\s+стороны(?:\s+у\s+меня)?|(?:что\s+)?насч[её]т\s+(?:моих\s+)?сильных\s+сторон|расскажи\s+о\s+(?:моих\s+)?сильных\s+сторонах)$/iu.test(subject);
@@ -125,6 +145,7 @@ export function repeatedSimplification(answer,message,history=[]){
 }
 export function groundingQuestion(message, history = []) {
   message = chatTurnFormat(message, history).message;
+  if (moneyReadingRequest(message)?.example) return message;
   const partnership = PARTNERSHIP_CHOICE.test(message);
   if (!dependentQuestion(message) && !partnership && !choiceFollowUp(message)) return message;
   if ((partnership || CHART_FOLLOWUP.test(message)) && !hasAnsweredTopic(history)) return message;
@@ -134,7 +155,7 @@ export function groundingQuestion(message, history = []) {
     const question = chatTurnFormat(item.content, []).message;
     if (APPLICATION_CLARIFICATION.test(question)) scoped = question;
     else if (PARTNERSHIP_CHOICE.test(question) && topic && isPartnerPreferenceQuestion(topic) && !APPLICATION_CLARIFICATION.test(scoped)) scoped = question;
-    else if (!dependentQuestion(question) && !(topic&&choiceFollowUp(question,topic))) { topic = question; scoped = null; }
+    else if (moneyReadingRequest(question)?.example || !dependentQuestion(question) && !(topic&&choiceFollowUp(question,topic))) { topic = question; scoped = null; }
   }
   if (!topic || (!dependentQuestion(message)&&!partnership&&!choiceFollowUp(message,topic)) || COLLEAGUE_PHRASE.test(message) && !isColleagueNegotiation(topic) || partnership && (!isPartnerPreferenceQuestion(topic) || APPLICATION_CLARIFICATION.test(scoped))) return message;
   const retainScope = scoped && !partnership && !APPLICATION_CLARIFICATION.test(message);

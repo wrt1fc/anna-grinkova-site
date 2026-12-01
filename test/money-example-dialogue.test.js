@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {chartContext} from '../server/chat-grounding.js';
 import {lightExampleFor} from '../server/chat-light-examples.js';
-import {chatTurnFormat} from '../server/chat-topics.js';
+import {chatTurnFormat,groundingQuestion} from '../server/chat-topics.js';
 import {createLocalChat} from '../server/local-chat.js';
 
 const profile = {birthDate:'2002-10-09',birthTime:'04:02',birthUtc:'2002-10-09T00:02:00Z',birthLatitude:55.7558,birthLongitude:37.6173};
@@ -36,5 +36,35 @@ test('both budget examples for a selected profile without houses keep the accoun
   for (const text of [first,second]) {
     assert.match(text,/«[^»]+»\s*—\s*«[^»]+»/u);
     assert.doesNotMatch(text.replace(/«[^»]+»/gu,''),/(?<!\p{L})(?:тебе|тво\p{L}*)(?!\p{L})/iu);
+  }
+});
+
+test('a budget question naming a partner and a request about his money keep that profile', async () => {
+  const topic = 'Какой подход к деньгам ближе моему партнёру?';
+  const followup = 'А можно ещё один пример про его отношение к деньгам?';
+  for (const knownTime of [true,false]) {
+    const partner = {...profile,birthDate:'1998-06-01',birthUtc:'1998-06-01T13:45:00Z',birthTime:knownTime?'17:45':null};
+    const history = [];
+    for (const message of [topic,followup]) {
+      const {chart} = chartContext(partner,message,date,{subject:{relation:'partner',gender:'male'},history});
+      assert.equal(chart.subject.kind,'selected');
+      const {answer,answerSource} = await writer.answer({message,history,chart,forecast:null,length:'medium'});
+      assert.equal(answerSource,'context');
+      assert.doesNotMatch(answer.replace(/«[^»]+»/gu,''),/(?<!\p{L})(?:тебе|ты|попробуй)(?!\p{L})/iu);
+      if (message === topic && knownTime) assert.match(answer,/в выбранной карте второй дом/iu);
+      if (message === followup) {
+        assert.match(answer,/«[^»]+»\s*—\s*«[^»]+»/u);
+        assert.ok(!history[1].content.includes(answer));
+      }
+      history.push({role:'user',content:message},{role:'assistant',content:answer});
+    }
+    assert.equal(groundingQuestion('А что с моей работой?',history),'А что с моей работой?');
+    assert.equal(groundingQuestion(followup,[{role:'user',content:'Какая работа мне подходит?'},{role:'assistant',content:'Можно присмотреться к дизайну.'}]),followup);
+  }
+  for(const [message,subject] of [[topic,null],[followup,{relation:'partner',gender:'female'}],[topic,{relation:'sibling',gender:'male'}]]) {
+    const {chart}=chartContext(profile,message,date,{subject});
+    const {answer}=await writer.answer({message,history:[],chart,forecast:null,length:'medium'});
+    assert.match(answer,/выбери.*карту/iu);
+    assert.doesNotMatch(answer,/второй дом|конверт/iu);
   }
 });

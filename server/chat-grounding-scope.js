@@ -1,5 +1,5 @@
 import {personalCareerComparison} from './career-options.js';
-import { hasPersonalReference, isPersonalLifeApplication, personalSolarSignQuestion } from './chat-topics.js';
+import { hasPersonalReference, isPersonalLifeApplication, moneyReadingRequest, personalSolarSignQuestion } from './chat-topics.js';
 import {factAnswersEnabled,physicalInferenceQuestion} from './chat-fact-answers.js';
 import {foreignChartReference} from './chat-subject.js';
 
@@ -52,6 +52,7 @@ export const declinesPersonalChart = question => NO_PERSONAL_CHART.test(question
 export const excludesNatalReading = question => declinesPersonalChart(question) || HYPOTHETICAL.test(question);
 export function explicitNatalApplication(question) {
   if(excludesNatalReading(question) || /(?:карта|карте|карту)\s+(?:дня|таро|города|метро)/iu.test(question))return false;
+  if (moneyReadingRequest(question.split('\nУточнение: ')[0])) return true;
   return /(?:в|по)\s+(?:моей|его|е[её])\s+(?:натальной\s+)?карте(?!\p{L})|из\s+(?:моей|его|е[её])\s+(?:натальной\s+)?карты(?!\p{L})/iu.test(question)
     || /(?:по\s+(?:натальной\s+)?карте(?!\p{L})|(?:на|в)\s+(?:натальной\s+)?карте\s+видно(?!\p{L}))/iu.test(question) && hasPersonalReference(lifeQuestion(question));
 }

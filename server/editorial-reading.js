@@ -7,7 +7,7 @@ import {careerReading} from './career-reading.js';
 import {groundedNatalAnswer, strengthFollowUpAnswer} from './chart-answer-check.js';
 import {HOUSE_THEMES, relationshipStyleAnswer} from './relationship-context.js';
 import {incomeConversationAnswer} from './chat-explanation.js';
-import {applicationClarification, isMeaningClarification, isExampleFollowUp, isElaborationFollowUp, requestsConversationExample, wantsNoAstroTerms} from './chat-topics.js';
+import {applicationClarification, isMeaningClarification, isExampleFollowUp, isElaborationFollowUp, moneyReadingRequest, requestsConversationExample, wantsNoAstroTerms} from './chat-topics.js';
 import {requestedStepCount, standardCareerQuestion} from './chat-intent.js';
 
 // Concrete ways a sign's element can show up in the topic of a placement.
@@ -242,12 +242,16 @@ function moneyHabits(chart, kind, length, {plain,byChart,previous,illustration='
 const selfWords = /(?<!\p{L})(?:я|мне|меня|мой|мои|моей)(?!\p{L})/iu;
 export function editorialReading({chart, question, message, length='medium', history=[], withIllustration=(_kind, render)=>render('')}) {
   const original = question.split('\nУточнение: ')[0];
-  const entry = editorialSuggestion(original);
+  const money = moneyReadingRequest(original);
+  const entry = money ?? editorialSuggestion(original);
   if (!entry || applicationClarification(question) || chart?.partner || chart?.partnerMissing) return null;
   const selected = chart?.subject?.kind === 'selected';
   if (chart?.subject?.kind === 'unknown') return {text:'Выбери карту человека, о котором идёт речь, и я разберу этот вопрос.'};
-  if (selected && entry.owner === 'visitor' && selfWords.test(original)) return {text:'Сейчас открыта карта другого человека. Для ответа о себе выбери «Моя карта».'};
+  if (selected && entry.owner === 'visitor' && (money || selfWords.test(original))) return {text:'Сейчас открыта карта другого человека. Для ответа о себе выбери «Моя карта».'};
   if (!selected && entry.owner === 'selected') return {text:'Для ответа об этом человеке выбери его карту в разделе «Близкие люди».'};
+  if (money && selected && (money.gender && money.gender !== chart.subject.gender || money.relation && money.relation !== chart.subject.relation)) {
+    return {text:'Выбери карту того человека, о котором спрашиваешь, в разделе «Близкие люди».'};
+  }
   if (selected && entry.owner === 'selected' && chart.subject.gender) {
     const target = /(?<!\p{L})(?:он|его|ему|него)(?!\p{L})/iu.test(original) ? 'male'
       : /(?<!\p{L})(?:она|е[её]|ей|не[её])(?!\p{L})/iu.test(original) ? 'female' : null;
@@ -262,7 +266,7 @@ export function editorialReading({chart, question, message, length='medium', his
   // to the route which handles that instruction.
   if (requestedStepCount(question) || follow && !plain && !isElaborationFollowUp(message) && !byChart) return null;
   const id = entry.id;
-  if (!chart?.calculated) return null;
+  if (!chart?.calculated) return money ? {text:'Чтобы посмотреть это по карте, добавь дату и город рождения в выбранном профиле.'} : null;
   const previous = history.findLast(turn => turn.role === 'assistant')?.content;
   if (id === 'work-0' || id === 'work-2') {
     // The existing route owns standard work and growth turns and their follow-ups.

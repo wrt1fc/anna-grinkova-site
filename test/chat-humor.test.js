@@ -131,6 +131,9 @@ test('recent distress and a health emergency suppress light examples even in pla
   const crisis = await answer('У меня сильная боль в груди, что мне делать?', { tone: 'playful' });
   assert.ok(crisis.result.urgentHealth);
   assert.equal(hasLightExample(crisis.text), false);
+  const worried = await answer('Мне очень тревожно из-за денег, какие у меня сильные стороны?',{tone:'playful'});
+  assert.match(worried.text,/умение сопоставлять разные позиции/u);
+  assert.equal(hasLightExample(worried.text),false);
 });
 
 test('a serious example of a conversation keeps the topic and gives the speakers actual lines', async () => {
