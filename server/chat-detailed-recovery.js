@@ -10,7 +10,22 @@ const aspectNames = [
 ];
 const subjects = [/транзит/iu, /аспект/iu, ...aspectNames.map(([term]) => term), /меркур/iu, /венер/iu, /марс/iu, /юпитер/iu, /сатурн/iu, /лун/iu, /солнц/iu];
 
+function comparesHouseBoundaries(question) {
+  return /систем\p{L}*\s+домов/iu.test(question) && /границ|куспид|делени/iu.test(question)
+    && /отлича|разн|не\s+совпада|меняю|меняет/iu.test(question)
+    && !/соляр|синастри|релокац|Плацидус|Коха|Порфири|Регимонтан/iu.test(question);
+}
+
+export function confusesHouseSystemsWithSunrise(answer, question) {
+  return comparesHouseBoundaries(question) && /(?:начина|отсч[её]т|счита|определя|строя)[^.!?]{0,55}(?:по|от|с)\s+восход\p{L}*\s+солнца/iu.test(answer);
+}
+
+// Swiss Ephemeris, House Division, Equal Systems (equal from Ascendant and whole sign).
+// https://www.astro.com/swisseph/swisseph.htm
+const houseBoundaries = 'Если открыть одну и ту же карту в двух приложениях, планеты окажутся в тех же местах. Разница бывает в линиях, которыми круг делят на дома. У разных систем свои правила, где проводить эти линии.\n\nК примеру, представь, что асцендент попал в середину Весов. В системе целых знаков первый дом начинается с самого начала Весов. А в равнодомной системе с отсчётом от асцендента первый дом начинается прямо с этой точки в середине знака. Теперь представь планету между этими двумя отметками. В первом расчёте она уже внутри первого дома, а во втором ещё в двенадцатом.\n\nЕсли ты сравниваешь две карты, посмотри, какая система выбрана в каждой. Так будет понятно, почему в одном разборе одну и ту же планету отнесли к другой сфере жизни.';
+
 export function usefulBriefExplanation(text, question) {
+  if (confusesHouseSystemsWithSunrise(text, question)) return false;
   const sentences = text.match(/[^.!?…]+[.!?…]+/gu) ?? [];
   if (sentences.length < 2 || !/[.!?…][»”"]?$/u.test(text)) return false;
   if (!/например|к примеру|если|когда|поэтому|потому что|это (?:значит|означает)|из-за|за сч[её]т|то есть|представь|допустим|«[^»]+»/iu.test(text)) return false;
@@ -34,6 +49,7 @@ const personalPoints = [
 ];
 
 export function developedDetail(question, chart, fallback) {
+  if (comparesHouseBoundaries(question)) return houseBoundaries;
   // Only interpret the actual topic. A request to compare multiple concepts,
   // calculate dates or discuss someone else's chart needs its own evidence.
   if (isGeneralAstrologyQuestion(question)) {

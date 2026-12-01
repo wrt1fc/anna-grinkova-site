@@ -15,6 +15,21 @@ function ollamaStream(chunks, { doneReason = 'stop', done = true } = {}) {
 
 const forecast = chatForecastContext(forecastForDate('2026-10-07'));
 
+test('a detailed comparison of house boundaries explains the same chart under two systems', async () => {
+  const message = 'Почему в разных системах домов границы домов отличаются?';
+  const incorrect = 'В одной системе отсчёт начинают по восходу Солнца, в другой — по асценденту. Положение планет при этом не меняется.';
+  for (const raw of [incorrect, incorrect + ' ' + Array.from({length: 7}, (_, i) => `На схеме под номером ${i + 1} проведена другая линия внутри круга.`).join(' ')]) {
+    let calls = 0;
+    const writer = createLocalChat({ model: 'fixture', fetchImpl: async () => { calls++; return ollamaStream([raw]); } });
+    const result = await writer.answer({ message, history: [], forecast, length: 'detailed' });
+    assert.ok(calls <= 2 && result.answer.length >= 400);
+    assert.match(result.answer, /К примеру,.*асцендент/iu);
+    assert.match(result.answer, /целых знаков/u);
+    assert.match(result.answer, /двенадцатом/u);
+    assert.doesNotMatch(result.answer, /восход\p{L}* солнца/iu);
+  }
+});
+
 test('a fresh relationship question drops only day history, while a follow-up keeps it', async () => {
   const {historyForQuestion}=await import('../server/local-chat.js');
   const history=[{role:'user',content:'Что означает моя карта дня?'},{role:'assistant',content:'Карта предлагает остановиться.'},{role:'user',content:'Мы давно вместе.'},{role:'assistant',content:'Важно слышать друг друга.'}];

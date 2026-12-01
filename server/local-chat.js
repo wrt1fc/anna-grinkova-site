@@ -1,4 +1,4 @@
-import { complementaryExamples, developedDetail, usefulBriefExplanation } from './chat-detailed-recovery.js';
+import { complementaryExamples, confusesHouseSystemsWithSunrise, developedDetail, usefulBriefExplanation } from './chat-detailed-recovery.js';
 import chatContext from '../config/chat-context.json' with { type: 'json' };
 import tarotReading from '../config/tarot-reading.json' with { type: 'json' };
 import learningSystem from '../config/chat-learning-system.json' with { type: 'json' };
@@ -591,6 +591,7 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
         const best = useful ? { answer, learningSuggested: parsed.learningSuggested } : briefCandidate;
         return recoverDetail(best, briefCandidate);
       }
+      if (detailed && confusesHouseSystemsWithSunrise(answer, question)) return recoverDetail(null);
       if (clarification) {
         if (lengthRetry && briefCandidate) return recoverDetail(briefCandidate);
         return publishContext(clarification, 'unverified-natal-placement');
