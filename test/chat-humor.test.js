@@ -97,6 +97,12 @@ test('the Aquarius illustration belongs to the first strength and ends before th
   addTurn(history,'А ещё один пример?',third.text);
   const fourth=await answer('Ещё один пример',{history,birthProfile});
   assert.notEqual(fourth.text,third.text);
+  const oldHistory=history.map(turn=>({...turn,content:turn.content.replace(/К примеру:\n/gu,'')}));
+  const rawScene=third.text.split('К примеру:\n')[1];
+  assert.ok(rawScene);
+  oldHistory.at(-1).content='Например, вот как может выглядеть умение находить новые подходы и обмениваться идеями. '+rawScene;
+  const resumed=await answer('Ещё один пример',{history:oldHistory,birthProfile});
+  assert.ok(!resumed.text.includes(rawScene));
 });
 
 test('consecutive turns pause the humor and an explicit request gives a fresh example on the same topic', async () => {

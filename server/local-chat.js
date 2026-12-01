@@ -11,6 +11,7 @@ import {astroFactProblems} from './astro-fact-guard.js';
 import { ollamaGenerateUrl } from './ollama.js';
 import { conversationalOpening, hasFormalAddress, hasInstructionEcho, needsSeriousTone } from './chat-style.js';
 import { hasLightExample, lightExampleFor } from './chat-light-examples.js';
+import { alreadyIllustrated } from './chat-example-intro.js';
 import {urgentHealthReply} from './urgent-health.js';
 import {financialDecisionReply} from './financial-safety.js';
 import { SAFE_FALLBACK_ANSWER } from './chat-safety.js';
@@ -271,7 +272,7 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
         const scene = useExample && kind ? lightExampleFor({kind,chart,previousExamples:previousAnswers}) : '';
         const text = render(scene);
         if (kind && exampleTurn && !serious && !scene && text && previousAnswers.some(hasLightExample)
-            && previousAnswers.some(previous => previous.includes(text))) {
+            && alreadyIllustrated(text, previousAnswers)) {
           return 'Какую ситуацию взять для следующего примера? Расскажи в двух словах, что происходит, и я покажу, как это может звучать в разговоре.';
         }
         return scene && text && conversationalOpening(text,history).length > size.maxChars ? render('') : text;
