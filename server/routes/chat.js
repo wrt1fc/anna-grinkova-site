@@ -3,7 +3,7 @@ import { personalForecastForDate } from '../personal-forecast.js';
 import { ANSWER_LENGTHS, CHAT_TONES, DEFAULT_ANSWER_LENGTH, MAX_ANSWER_CHARS, TAROT_MODE, TAROT_QUESTION_MAX_CHARS, TAROT_QUESTION_MIN_CHARS,
   chatForecastContext, forecastForQuestion, tarotReadingContext, asksAboutDay } from '../local-chat.js';
 import { SAFE_FALLBACK_ANSWER, copiesMaterials, unsafeChatAnswer } from '../chat-safety.js';
-import { DEFAULT_PLAN, planFor } from '../plans.js';
+import { reserveChatQuestion } from '../chat-quota.js';
 import { learningInvitation } from '../learning.js';
 import { CRISIS_ANSWER, isCrisisMessage } from '../crisis.js';
 import {urgentHealthReply} from '../urgent-health.js';
@@ -11,7 +11,7 @@ import { profilesWithAccess } from './profiles.js';
 import { asksAboutCompatibility, chartContext, findMaterials } from '../chat-grounding.js';
 import { clientAddress } from '../traffic.js';
 import { fallbackReading, wrongCard } from '../tarot-guard.js';
-import { dayCardAnswer } from '../day-card-chat.js';
+import { completeDayCard } from '../day-card-receipt.js';
 import { dayCardForQuestion } from '../day-card-question.js';
 import { chatSuggestions } from '../chat-suggestions.js';
 import { groundingQuestion, chatTurnFormat } from '../chat-topics.js';
@@ -40,6 +40,7 @@ function invalidChatBody(body) {
       || !item.content.trim() || item.content.length > (item.role === 'user' ? MAX_MESSAGE_CHARS : MAX_ANSWER_CHARS)
       || (item.signature !== undefined && typeof item.signature !== 'string'))
     || history.reduce((sum, item) => sum + (typeof item?.content === 'string' ? item.content.length : 0), 0) > MAX_HISTORY_CHARS
+    || (body.requestId !== undefined && (typeof body.requestId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.requestId)))
     || !Number.isInteger(draw) || draw < 0 || draw > 4
     || (body.length !== undefined && (typeof body.length !== 'string' || !Object.hasOwn(ANSWER_LENGTHS, body.length)))
     || (body.tone !== undefined && body.tone !== 'normal' && !CHAT_TONES.includes(body.tone))
@@ -96,7 +97,7 @@ export function createChatRoutes({ store, chatWriter, chatLimiter, chatGate, his
   if (!readingKey) throw new Error('readingKey is required');
   // One answer at a time per account; one visitor address may hold at most half of the model slots, so a few accounts
   // cannot take them all, while people behind the same mobile-carrier address (CGNAT) still get answers.
-  const answering = new Set();
+  const answering = new Map();
   const answeringIps = new Map();
   const perIpSlots = Math.max(1, Math.floor((chatGate.limit ?? 2) / 2));
 
@@ -124,101 +125,91 @@ export function createChatRoutes({ store, chatWriter, chatLimiter, chatGate, his
       if(!String(req.headers.accept??'').includes('text/event-stream'))return json(res,200,payload);
       sse(res)('done',payload);return res.end();
     }
-    if (!chatWriter) return json(res, 503, unavailable);
-    const ip = clientAddress(req, trustProxy);
-    if (answering.has(user.id)) return json(res, 429, { error: 'chat_in_progress', message: 'Дождись ответа на предыдущий вопрос.' });
-    // Counted only after validation, so malformed requests cannot use up the shared budget.
+
+    const message = body.message.trim();
+    const history = tarot ? [] : historySigner.trusted(body.history ?? []);
+    const turn = tarot ? { message, length: 'medium' } : chatTurnFormat(message, history, body.length ?? DEFAULT_ANSWER_LENGTH);
+    const day = moscowDate(), draw = body.draw ?? 0;
+    const dayCard = tarot ? null : dayCardForQuestion(turn, history, day,
+      body.profileId ? PROFILE_SEED_OFFSET + body.profileId : user.id, draw);
+    const requestId = !tarot && body.requestId ? body.requestId.toLowerCase() : null;
+    if (!chatWriter && !dayCard && !requestId) return json(res, 503, unavailable);
+    // Count only valid requests that can be served or replayed.
     const limit = chatLimiter.check(`user:${user.id}`);
     if (!limit.allowed) {
       metrics.count('chat_rate_limited');
       return json(res, 429, { error: 'chat_rate_limited', message: 'Слишком много сообщений. Попробуй через минуту.' },
         { 'Retry-After': String(limit.retryAfter) });
     }
-    // A reading is about the account's own card for the question, so it never reads a natal chart or a profile.
-    const chart = tarot ? { profile: null, subject: null, profileId: null } : await chartFor(store, user, body.profileId ?? null);
-    if (chart.error) return json(res, ...chart.error);
-
-    // Another person behind the same address sees an ordinary "busy", not someone else's "wait for your answer".
-    const releaseGate = (answeringIps.get(ip) ?? 0) < perIpSlots ? chatGate.tryAcquire() : null;
-    if (!releaseGate) {
-      metrics.count('chat_busy');
-      return json(res, 503, { error: 'chat_busy', message: 'Помощник сейчас отвечает другим посетителям. Попробуй через минуту.' },
-        { 'Retry-After': '20' });
+    // Claim the account before the first database await. A simultaneous retry of
+    // this card can wait for its transaction, then receive the committed receipt.
+    while (answering.has(user.id)) {
+      const current = answering.get(user.id);
+      if (!current.card || !requestId || requestId !== current.requestId) {
+        return json(res, 429, { error: 'chat_in_progress', message: 'Дождись ответа на предыдущий вопрос.' });
+      }
+      await current.finished;
     }
-    answering.add(user.id);
-    answeringIps.set(ip, (answeringIps.get(ip) ?? 0) + 1);
-    const release = () => {
-      answering.delete(user.id);
-      const left = (answeringIps.get(ip) ?? 1) - 1;
-      if (left > 0) answeringIps.set(ip, left); else answeringIps.delete(ip);
-      releaseGate();
-    };
-    const day = moscowDate();
-    // Paid daily reading/chat quotas stay separate; free question APIs share one welcome allowance.
-    const quotaKind = `${tarot ? 'tarot' : 'chat'}:${user.id}`;
-    // A database failure here must still free the slot and the per-user lock, or chat would stay blocked.
-    let plan, allowed, welcomeCharged = false, promoCharged = false, dailyCharged = false, monthlyCharged = false, round = 0;
-    const month = day.slice(0, 7);
-    const refundQuestion = async () => {
-      if (welcomeCharged) { await store.refundWelcomeQuestion(user.id); welcomeCharged = false; }
-      if (promoCharged) { await store.refundPromoQuestion(user.id); promoCharged = false; }
-      if (dailyCharged) { await store.refundDailyQuota(quotaKind, day); dailyCharged = false; }
-      if (monthlyCharged) { await store.refundMonthlyChatQuota(quotaKind, month); monthlyCharged = false; }
-    };
+    const pending = Promise.withResolvers();
+    answering.set(user.id, { card: !!dayCard, requestId, finished: pending.promise });
     try {
-      const planId = await store.getPlan(user.id);
-      plan = planFor(planId);
-      // All question APIs share the lifetime bonus. Daily quota pruning, a new
-      // login or choosing a different answer length cannot replenish it.
-      if (planId === DEFAULT_PLAN && user.chatUnlimited !== true) {
-        welcomeCharged = await store.consumeWelcomeQuestion(user.id);
-        if (!welcomeCharged && !tarot) promoCharged = await store.consumePromoQuestion(user.id);
-        if (!welcomeCharged && !promoCharged) {
-          release();
-          metrics.count('welcome_bonus_exhausted');
-          return json(res, 402, { error: 'subscription_required', message: 'Бесплатные вопросы закончились. Чтобы продолжить разговор, оформи подписку. Твоя натальная карта остаётся доступной.' });
+      const chart = tarot ? { profile: null, subject: null, profileId: null } : await chartFor(store, user, body.profileId ?? null);
+      if (chart.error) return json(res, ...chart.error);
+      if (dayCard || requestId) {
+        const started = performance.now();
+        const result = await completeDayCard({ store, user, chart, requestId, dayCard, message, day, signer: historySigner });
+        if (result?.error) {
+          if (result.metric) metrics.count(result.metric);
+          return json(res, result.status, result.error);
+        }
+        if (result) {
+          if (!result.replay) {
+            metrics.count('chat_messages');
+            if (result.payload.filtered) metrics.count('chat_filtered');
+            metrics.timing('chat_answer', performance.now() - started);
+          }
+          if (!String(req.headers.accept ?? '').includes('text/event-stream')) return json(res, 200, result.payload);
+          sse(res)('done', result.payload);
+          return res.end();
         }
       }
-      const dailyNeeded = tarot || (planId !== DEFAULT_PLAN && user.chatUnlimited !== true);
-      const monthlyNeeded = dailyNeeded && !tarot && !!plan.monthlyChatMessages;
-      allowed = !dailyNeeded || (monthlyNeeded
-        ? await store.consumeMonthlyChatQuota(quotaKind, month, plan.monthlyChatMessages)
-        : await store.consumeDailyQuota(quotaKind, day, tarot ? plan.dailyTarotReadings : plan.dailyChatMessages));
-      monthlyCharged = monthlyNeeded && allowed;
-      dailyCharged = dailyNeeded && !monthlyNeeded && allowed;
-      if (!allowed && !tarot) allowed = promoCharged = await store.consumePromoQuestion(user.id);
-      if (!allowed) await refundQuestion();
-      // Readings already given today; a failed one is given back, so its unseen cards are dealt again next time.
-      if (allowed && tarot) round = (await store.dailyQuotaUsed(quotaKind, day)) - 1;
-    } catch (error) { release(); await refundQuestion().catch(() => {}); throw error; }
-    if (!allowed) {
-      release();
-      metrics.count(tarot ? 'tarot_daily_limit' : 'chat_daily_limit');
-      return json(res, 429, tarot
-        ? { error: 'tarot_daily_limit', message: `Расклады на сегодня по тарифу «${plan.label}» закончились. Возвращайся завтра.` }
-        : plan.monthlyChatMessages
-          ? { error: 'chat_daily_limit', quotaPeriod: 'month', message: '30 вопросов за месяц использованы. Лимит обновится первого числа следующего месяца по московскому времени.' }
-          : { error: 'chat_daily_limit', message: `Сообщения на сегодня по тарифу «${plan.label}» закончились. Возвращайся завтра.` });
+      if (!chatWriter) return json(res, 503, unavailable);
+      const ip = clientAddress(req, trustProxy);
+      const releaseGate = (answeringIps.get(ip) ?? 0) < perIpSlots ? chatGate.tryAcquire() : null;
+      if (!releaseGate) {
+        metrics.count('chat_busy');
+        return json(res, 503, { error: 'chat_busy', message: 'Помощник сейчас отвечает другим посетителям. Попробуй через минуту.' },
+          { 'Retry-After': '20' });
+      }
+      answeringIps.set(ip, (answeringIps.get(ip) ?? 0) + 1);
+      try {
+        return await answerWithWriter({req, res, json, user, body, tarot, message, history, turn, chart, day, draw});
+      } finally {
+        const left = answeringIps.get(ip) - 1;
+        if (left > 0) answeringIps.set(ip, left); else answeringIps.delete(ip);
+        releaseGate();
+      }
+    } finally {
+      answering.delete(user.id);
+      pending.resolve();
     }
+  }
 
-    const message = body.message.trim();
-    const history = tarot ? [] : historySigner.trusted(body.history ?? []);
-    const turn = tarot ? { message, length: 'medium' } : chatTurnFormat(message, history, body.length ?? DEFAULT_ANSWER_LENGTH);
-    const draw = body.draw ?? 0;
-    const dayCard = tarot ? null : dayCardForQuestion(turn, history, day,
-      chart.profileId ? PROFILE_SEED_OFFSET + chart.profileId : user.id, draw);
-    const topicMessage = dayCard ? turn.message : groundingQuestion(turn.message, history);
-    // Any failure while preparing the prompt frees the slot and gives the message back.
+  async function answerWithWriter({req, res, json, user, body, tarot, message, history, turn, chart, day, draw}) {
+    const topicMessage = groundingQuestion(turn.message, history);
+    const quota = await reserveChatQuestion(store, user, day, tarot);
+    if (quota.error) {
+      metrics.count(quota.metric);
+      return json(res, quota.status, quota.error);
+    }
+    const { round, refund: refundQuestion } = quota;
+    // A failure preparing the prompt gives the message back before the caller frees the slot.
     let context, astro, materials, card;
     try {
       if (tarot) {
         // The five cards are face down on the page; the number picks one of this reading's own hidden spread.
         card = tarotForReading(readingKey, { userId: user.id, day, round, position: draw });
         context = tarotReadingContext(day, card);
-        astro = { chart: null };
-        materials = [];
-      } else if (dayCard) {
-        context = { scope: 'day-card' };
         astro = { chart: null };
         materials = [];
       } else {
@@ -233,7 +224,6 @@ export function createChatRoutes({ store, chatWriter, chatLimiter, chatGate, his
         materials = findMaterials(knowledge, turn.message, astro.queries);
       }
     } catch (error) {
-      release();
       await refundQuestion().catch(() => {});
       throw error;
     }
@@ -271,7 +261,7 @@ export function createChatRoutes({ store, chatWriter, chatLimiter, chatGate, his
       } catch (error) { historySaved = false; console.error('Chat history not saved:', error.message); }
       const learning = !filtered ? learningInvitation(message, historySigner.trusted(body.history ?? []), extra.learningSuggested) : null;
       const payload = { ...extra, answer, filtered, historySaved, ...(learning ? { learning } : {}), signature: historySigner.sign(answer),
-        context: { date: day, scope: context.scope, basis: dayCard ? 'day' : astro.chart?.missing ? 'birth-data-missing' : astro.chart ? 'natal' : asksAboutDay(topicMessage) ? 'day' : 'general', subject: chart.subject } };
+        context: { date: day, scope: context.scope, basis: astro.chart?.missing ? 'birth-data-missing' : astro.chart ? 'natal' : asksAboutDay(topicMessage) ? 'day' : 'general', subject: chart.subject } };
       return streaming ? (send('done', payload), res.end()) : json(res, 200, payload);
     };
     try {
@@ -279,9 +269,7 @@ export function createChatRoutes({ store, chatWriter, chatLimiter, chatGate, his
         forecast: tarot ? context : forecastForQuestion(context, topicMessage),
         visitorName: user.displayName || null, visitorGender: chart.visitorGender ?? null, chart: astro.chart, ...(tarot ? { mode: TAROT_MODE } : {}),
         length:turn.length, tone:turn.tone ?? (!tarot && CHAT_TONES.includes(body.tone) ? body.tone : undefined), materials, signal: abort.signal, onDelta, ...extra });
-      let reply = dayCard
-        ? { answer: dayCardAnswer(dayCard.card, dayCard.length, dayCard.previousAnswer), answerSource: 'calculated', model: null, length: dayCard.length, learningSuggested: false }
-        : await generate();
+      let reply = await generate();
       if (tarot && wrongCard(reply.answer, card)) {
         // The model wrote about another card: one more try, then a calculated reading of the card the person was shown.
         metrics.count('tarot_wrong_card');
@@ -315,7 +303,6 @@ export function createChatRoutes({ store, chatWriter, chatLimiter, chatGate, his
     } finally {
       clearInterval(keepAlive);
       res.off('close', onClose);
-      release();
     }
   }
 

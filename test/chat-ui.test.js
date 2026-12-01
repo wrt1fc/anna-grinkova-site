@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { webcrypto } from 'node:crypto';
 import vm from 'node:vm';
 import { test } from 'node:test';
 
@@ -25,7 +26,7 @@ function harness() {
     requestAnimationFrame: (callback) => { frames.push(callback); },
     closeSheet() {}, openSheet: (_title, body) => { context.sheet = body; },
     localStorage: { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) },
-    AbortController, Intl, Date, fetch: async () => { throw new Error('network'); },
+    AbortController, Intl, Date, crypto: webcrypto, fetch: async () => { throw new Error('network'); },
   });
   const frames = [];
   context.flushFrames = () => { while (frames.length) frames.shift()(); };
@@ -65,12 +66,16 @@ test('retrying a failed daily-card question renders one exchange and saves it on
   }
   assert.deepEqual(rows().map((row) => row.children.at(-1).textContent), [question, answer]);
   assert.ok(requests.every((payload) => payload.message === question && payload.draw === 2 && payload.history.length === 0));
+  assert.match(requests[0].requestId, /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
+  assert.ok(requests.every((payload) => payload.requestId === requests[0].requestId));
   await h.chat.send('Расскажи подробнее');
+  assert.notEqual(requests.at(-1).requestId, requests[0].requestId);
   assert.deepEqual(requests.at(-1).history, [{ role: 'user', content: question }, { role: 'assistant', content: answer, signature: 'sig' }]);
 });
 
 test('retry after a newer question keeps the successful exchange and the unsent draft', async () => {
   const h = harness();
+  h.context.crypto = { getRandomValues: (buffer) => webcrypto.getRandomValues(buffer) };
   const requests = [];
   let finishNewQuestion;
   h.context.fetch = async (_path, options) => {
@@ -95,6 +100,9 @@ test('retry after a newer question keeps the successful exchange and the unsent 
   await retry.handlers.click();
   assert.deepEqual(rows().map((row) => row.children.at(-1).textContent), ['Второй вопрос', 'Ответ 2', 'Первый вопрос', 'Ответ 3']);
   assert.deepEqual(requests[2].history, [{ role: 'user', content: 'Второй вопрос' }, { role: 'assistant', content: 'Ответ 2', signature: 'sig' }]);
+  assert.match(requests[0].requestId, /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
+  assert.notEqual(requests[1].requestId, requests[0].requestId);
+  assert.equal(requests[2].requestId, requests[0].requestId);
   assert.equal(h.$('#chat-input').value, 'Пишу третий вопрос');
 });
 

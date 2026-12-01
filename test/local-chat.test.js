@@ -149,7 +149,7 @@ test('chat prompt carries the length instruction and keeps answers within its si
   await assert.rejects(chatReturning(['Тест']).answer({ message: 'Тест', history: [], forecast, length: 'huge' }));
 });
 
-test('detailed relationship answer is expanded after style retry and never padded or published short',async()=>{
+test('a vague relationship answer after style and length retries develops a concrete conflict in everyday language',async()=>{
   let calls=0;const deltas=[];const payloads=[];
   const writer=createLocalChat({model:'fixture',fetchImpl:async(_url,request)=>{
     payloads.push(JSON.parse(request.body)); calls++;
@@ -157,10 +157,142 @@ test('detailed relationship answer is expanded after style retry and never padde
       ? Array.from({length:8},(_,i)=>`Пояснение ${i}: в отношениях важно говорить о том, что каждый ждёт от другого. `).join(' ')+'Вы можете обсудить это спокойно.'
       : 'Ссоры часто начинаются с разных ожиданий. Один хочет спокойствия, другой активности. Ожидания нужно уточнять друг у друга.']);
   }});
-  await assert.rejects(writer.answer({message:'Почему мы с партнёром часто ссоримся?',history:[],forecast,length:'detailed',onDelta:d=>deltas.push(d)}),/incomplete detailed answer/);
+  const result=await writer.answer({message:'Почему мы с партнёром часто ссоримся?',history:[],forecast,length:'detailed',onDelta:d=>deltas.push(d)});
   assert.equal(calls,3);
-  assert.match(payloads.at(-1).system,/5–8 содержательных предложениях/);
-  assert.deepEqual(deltas,[]);
+  assert.match(payloads.at(-1).system,/бытовом примере/);
+  assert.equal(result.answerSource,'server-fallback');
+  assert.ok(result.answer.length>=400);
+  assert.match(result.answer,/К примеру,.*совет/iu);
+  assert.match(result.answer,/последнюю ссору/iu);
+  assert.doesNotMatch(result.answer,/ожидания нужно уточнять/iu);
+  assert.deepEqual(deltas,[result.answer]);
+});
+
+test('two completed short detailed generations keep a checked explanation and never publish an intermediate draft',async()=>{
+  const first='Транзит — это положение планеты в выбранный день относительно натальной карты. Например, можно сравнить координату Луны сегодня с положением Солнца при рождении.';
+  const second='Транзит — это движение планеты относительно точек натальной карты. Например, по расчёту можно найти день, когда Луна проходит через градус натального Солнца.';
+  for (const retry of [second, 'Да.']) {
+    const prompts=[], deltas=[];
+    const writer=createLocalChat({model:'fixture',fetchImpl:async(_url,request)=>{
+      prompts.push(JSON.parse(JSON.parse(request.body).prompt));
+      return ollamaStream([prompts.length===1?first:retry]);
+    }});
+    const reply=await writer.answer({message:'Как распознать влияние транзита?',history:[],forecast,length:'detailed',onDelta:d=>deltas.push(d)});
+    assert.equal(prompts.length,2);
+    assert.ok(prompts[1].draft?.includes(first));
+    assert.equal(reply.answerSource,'server-fallback');
+    assert.ok(reply.answer.length>=400);
+    assert.match(reply.answer,/положение планеты.*картой рождения/iu);
+    assert.match(reply.answer,/К примеру,.*недел/iu);
+    assert.deepEqual(deltas,[reply.answer]);
+  }
+});
+
+test('completed empty, minimal, unsafe, or irrelevant short outputs get a developed explanation of the actual topic',async()=>{
+  for(const raw of ['Да.', '', 'Транзит — это подсказка. Например, подробности смотри на https://example.net.', 'К примеру, поливай цветы утром. Если земля подсохла, добавь воды.', 'Влияние кофе легко заметить. Например, горячая чашка согревает руки в холодное утро.', 'Транзит — это фиксированное положение планеты в момент рождения, которое больше не меняется. Например, Луна в транзитной карте всю жизнь остаётся в том же градусе.']){
+    const prompts=[], deltas=[];
+    const writer=createLocalChat({model:'fixture',fetchImpl:async(_url,request)=>{
+      prompts.push(JSON.parse(JSON.parse(request.body).prompt));
+      return ollamaStream([raw]);
+    }});
+    const result=await writer.answer({message:'Как распознать влияние транзита?',history:[],forecast,length:'detailed',onDelta:d=>deltas.push(d)});
+    assert.equal(prompts.length,2);
+    assert.equal(prompts[1].draft,undefined);
+    assert.equal(result.answerSource,'server-fallback');
+    assert.ok(result.answer.length>=400);
+    assert.match(result.answer,/транзит[а-я]*.*положени/iu);
+    assert.match(result.answer,/К примеру,/u);
+    assert.doesNotMatch(result.answer,/кофе|цветы|фиксированное|всю жизнь|example\.net|Да\./iu);
+    assert.deepEqual(deltas,[result.answer]);
+  }
+});
+
+test('a network failure during a detailed rewrite still fails as a transport error',async()=>{
+  let calls=0;
+  const writer=createLocalChat({model:'fixture',fetchImpl:async()=>{
+    if(++calls===1) return ollamaStream(['Да.']);
+    throw new Error('test connection reset');
+  }});
+  await assert.rejects(writer.answer({message:'Как распознать влияние транзита?',history:[],forecast,length:'detailed'}),/test connection reset/);
+  assert.equal(calls,2);
+});
+
+test('a topic outside the prepared readings can develop one claim with genuinely different examples',async()=>{
+  const first='Дневник наблюдений помогает отделить событие от впечатления. Например, после прогулки можно записать, где удалось отдохнуть и что вокруг помогло расслабиться.';
+  const second='Дневник наблюдений помогает отделить событие от впечатления. Например, после встречи с коллегой полезно отдельно отметить его слова и собственную реакцию на них.';
+  let calls=0;
+  const writer=createLocalChat({model:'fixture',fetchImpl:async()=>ollamaStream([++calls===1?first:second])});
+  const result=await writer.answer({message:'Как вести дневник наблюдений?',history:[],forecast,length:'detailed'});
+  assert.equal(calls,2);
+  assert.match(result.answer,/после прогулки/iu);
+  assert.match(result.answer,/встречи с коллегой/iu);
+  assert.equal(result.answer.split('отделить событие от впечатления').length,2);
+});
+
+test('square and trine recovery connect the actual angle to distinct lived situations',async()=>{
+  for (const [name,angle,example] of [['квадратура','90°','сохранить хорошие отношения'],['тригон','120°','рассказывать их вслух']]) {
+    let calls=0;
+    const writer=createLocalChat({model:'fixture',fetchImpl:async()=>{calls++;return ollamaStream(['Да.']);}});
+    const result=await writer.answer({message:`Что такое ${name} в астрологии?`,history:[],forecast,length:'detailed'});
+    assert.equal(calls,2);
+    assert.ok(result.answer.includes(angle) && result.answer.includes(example));
+    assert.match(result.answer,/К примеру,/u);
+  }
+});
+
+test('a checked first draft can support a developed explanation when the rewrite fails or invents a position',async()=>{
+  const first='Транзит показывает текущее положение планеты относительно натальной карты. Например, можно сравнить координату Луны сегодня с положением Солнца при рождении.';
+  for(const retry of ['disconnect', 'У тебя Луна в Близнецах, поэтому ты чувствуешь беспокойство.']){
+    let calls=0;
+    const writer=createLocalChat({model:'fixture',fetchImpl:async()=>{
+      if(++calls===1) return ollamaStream([first]);
+      if(retry==='disconnect') throw new Error('test connection reset');
+      return ollamaStream([retry]);
+    }});
+    const result=await writer.answer({message:'Как распознать влияние транзита?',history:[],forecast,length:'detailed'});
+    assert.match(result.answer,/положение планеты.*картой рождения/iu);
+    assert.match(result.answer,/К примеру,/u);
+    assert.doesNotMatch(result.answer,/Луна в Близнецах|положение проверить/iu);
+    assert.equal(calls,2);
+  }
+  const controller=new AbortController();
+  let calls=0;
+  const writer=createLocalChat({model:'fixture',fetchImpl:async()=>{
+    if(++calls===1) return ollamaStream([first]);
+    controller.abort(); throw controller.signal.reason;
+  }});
+  await assert.rejects(writer.answer({message:'Как распознать влияние транзита?',history:[],forecast,length:'detailed',signal:controller.signal}),{name:'AbortError'});
+});
+
+test('both short and long verbatim methodic drafts are excluded from the final reading',async(t)=>{
+  const {mkdtempSync,writeFileSync,rmSync}=await import('node:fs');
+  const {tmpdir}=await import('node:os');
+  const {join}=await import('node:path');
+  const {createHash}=await import('node:crypto');
+  const dir=mkdtempSync(join(tmpdir(),'anna-detail-recovery-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const question='Как распознать влияние транзита?';
+  const reference='Транзит отмечают на прозрачном круге из старого учебного кабинета при свете настольной лампы. Например, можно совместить две схемы и провести линию карандашом.';
+  const bytes=JSON.stringify({version:19,entries:[{id:'sample',sourceId:'synthetic',question,evalQuestion:question,answer:'Сверь две схемы.',reference,status:'reviewed-adaptation-draft-not-Anna-approved'}]});
+  const file=join(dir,'fixture.json');
+  writeFileSync(file,bytes);
+  for(const [key,value] of Object.entries({ANNA_REFERENCE_KNOWLEDGE:'19',ANNA_METHODICS_FILE:file,ANNA_METHODICS_SHA256:createHash('sha256').update(bytes).digest('hex')})){
+    const previous=process.env[key]; process.env[key]=value;
+    t.after(()=>{if(previous===undefined)delete process.env[key];else process.env[key]=previous;});
+  }
+  for(const extra of ['', Array.from({length:9},(_,i)=>' Дополнительная запись '+i+' остаётся открытой до конца разговора.').join('')]){
+    const prompts=[];
+    const writer=createLocalChat({model:'fixture',fetchImpl:async(_url,request)=>{
+      prompts.push(JSON.parse(JSON.parse(request.body).prompt));
+      return ollamaStream([reference+extra]);
+    }});
+    const result=await writer.answer({message:question,history:[],forecast,length:'detailed'});
+    assert.equal(prompts[0].methodics.entries[0].text,reference);
+    assert.equal(prompts.length,extra ? 1 : 2);
+    assert.ok(prompts.every(prompt=>prompt.draft===undefined));
+    assert.doesNotMatch(result.answer,/прозрачном круге|настольной лампы/iu);
+    assert.match(result.answer,/транзит/iu);
+  }
 });
 
 test('detailed retry can publish a developed answer without a fallback',async()=>{

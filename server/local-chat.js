@@ -1,3 +1,4 @@
+import { complementaryExamples, developedDetail, usefulBriefExplanation } from './chat-detailed-recovery.js';
 import chatContext from '../config/chat-context.json' with { type: 'json' };
 import tarotReading from '../config/tarot-reading.json' with { type: 'json' };
 import learningSystem from '../config/chat-learning-system.json' with { type: 'json' };
@@ -14,7 +15,7 @@ import { hasLightExample, lightExampleFor } from './chat-light-examples.js';
 import { alreadyIllustrated } from './chat-example-intro.js';
 import {urgentHealthReply} from './urgent-health.js';
 import {financialDecisionReply} from './financial-safety.js';
-import { SAFE_FALLBACK_ANSWER } from './chat-safety.js';
+import { SAFE_FALLBACK_ANSWER, copiesMaterials, unsafeChatAnswer } from './chat-safety.js';
 import { isRelationshipQuestion, isStandalonePersonFit, partnerReadingTurn } from './chat-topics.js';
 import { groundedRelationshipAnswer, partnerConversationAnswer, readingOwnerClarification, relationshipAnswerProblems, relationshipStyleTopic, relationshipStyleAnswer } from './relationship-context.js';
 import {careerReadingProblem} from './career-reading.js';
@@ -42,6 +43,18 @@ import {foreignChartClarification,knownServiceReply,unsupportedStrategyReply,ans
 const ENDPOINT = ollamaGenerateUrl();
 const MODEL_TIMEOUT_MS = 45_000;
 const MIN_ANSWER_CHARS = 15;
+// Below this point ask once for more detail. It is an expansion target, not a
+// publication requirement: a concise, complete explanation can be useful.
+const DETAIL_TARGET = 400;
+
+function detailClarification(question) {
+  if (isRelationshipQuestion(question)) return 'Вспомни последний разговор, после которого между вами осталось напряжение. Что сказал один из вас и как ответил другой? По этому эпизоду будет легче понять, где вы разошлись.';
+  if (['income', 'workfit', 'careerChart', 'budget', 'moneyConfidence', 'moneyStyle', 'growth', 'promotion'].includes(chatIntent(question))) {
+    return 'Какой выбор перед тобой сейчас стоит? Опиши два варианта или одну задачу, которая вызывает сомнения. Тогда можно разобрать, что каждый вариант даст на практике.';
+  }
+  if (isGeneralAstrologyQuestion(question)) return 'Какую часть разобрать на примере — что означает сам термин или как его читают в карте? Если у тебя есть фраза из разбора, пришли её целиком.';
+  return 'Расскажи об одном случае, который ты имеешь в виду. Что произошло и что именно хотелось бы понять? Так я смогу разобрать его на конкретном примере.';
+}
 
 export function chatForecastContext(forecast, subject = null) {
   const sky = forecast.astronomy;
@@ -87,11 +100,11 @@ export function tarotReadingContext(day, card) {
 // The same prompt shape is used for training examples, so the tuned model learns to follow length.
 export const CHAT_TONES = Object.keys(chatContext.tones ?? {});
 
-export function chatPrompt({ message, history, forecast, visitorName = null, visitorGender = null, length = DEFAULT_ANSWER_LENGTH, materials = [], chart = null, mode = null, tone = null }) {
+export function chatPrompt({ message, history, forecast, visitorName = null, visitorGender = null, length = DEFAULT_ANSWER_LENGTH, materials = [], chart = null, mode = null, tone = null, draft = null,
+  methodics = process.env.ANNA_REFERENCE_KNOWLEDGE === '19' && mode !== TAROT_MODE ? methodicReference(message,history) : null }) {
   const selectedTone = !tone || tone === 'normal' ? chatContext.defaultTone : tone;
   // The natal chart block is sent only for chart questions, so ordinary answers keep the trained prompt shape.
   const reference=process.env.ANNA_REFERENCE_KNOWLEDGE==='19'&&mode!==TAROT_MODE?astroReference(message,history):null;
-  const methodics=process.env.ANNA_REFERENCE_KNOWLEDGE==='19'&&mode!==TAROT_MODE?methodicReference(message,history):null;
   const projectedChart = process.env.ANNA_CHART_FOCUS === '30' ? chartRecords(chart,groundingQuestion(message,history))
     : process.env.ANNA_CHART_FOCUS === '26' ? focusedChart(chart, groundingQuestion(message, history)) : chart;
   // Validators keep the internal calculation. It is never a model payload,
@@ -103,7 +116,7 @@ export function chatPrompt({ message, history, forecast, visitorName = null, vis
   return JSON.stringify({ facts, ...(reference?{reference}:{}), ...(methodics?{methodics}:{}), materials, forecast, ...(promptChart ? { chart: promptChart } : {}), ...(mode ? { mode } : {}), history, visitorName, visitorGender, length,
     ...(selectedTone === 'serious' ? { toneInstruction:'Ответь тепло и по существу, без шуток, иронии и забавных сравнений.' }
       : selectedTone && chatContext.tones?.[selectedTone] ? { tone: selectedTone, toneInstruction: chatContext.tones[selectedTone].instruction } : {}),
-    lengthInstruction: answerSize(mode, length).instruction, question: message });
+    ...(draft ? { draft } : {}), lengthInstruction: answerSize(mode, length).instruction, question: message });
 }
 
 export function systemFor(mode) {
@@ -248,7 +261,7 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
   if (typeof model !== 'string' || !/^[\w./:-]{2,80}$/.test(model)) throw new Error('Invalid local model name');
   const signalProtocol=learningSignals||process.env.CHAT_MODEL_PROTOCOL==='19';
   return {
-    async answer({ message, history, forecast, visitorName = null, visitorGender = null, signal, length = DEFAULT_ANSWER_LENGTH, materials = [], chart = null, mode = null, tone = null, onDelta = null, temperature = 0.25, qualityRetry = false, styleRetry = false, factRetry = false, factCorrection = '', explanationRetry = false, lengthRetry = false }) {
+    async answer({ message, history, forecast, visitorName = null, visitorGender = null, signal, length = DEFAULT_ANSWER_LENGTH, materials = [], chart = null, mode = null, tone = null, onDelta = null, temperature = 0.25, qualityRetry = false, styleRetry = false, factRetry = false, factCorrection = '', explanationRetry = false, lengthRetry = false, briefCandidate = null }) {
       if (mode !== TAROT_MODE) {
         const formatted = chatTurnFormat(message, history, length);
         message = formatted.message;
@@ -324,25 +337,41 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
           : null);
         return process.env.ANNA_CHART_FOCUS==='30' ? anchorRecordReply(text,chart,question) : text;
       };
-      // Generated and calculated answers share the same publication contract.
-      // Trimming a fallback can remove required facts, so validate after trimming.
+      let protectedMaterials = materials;
+      const invalidForPublication = text => text.length < MIN_ANSWER_CHARS || hasFormalAddress(text) || hasInstructionEcho(text) || recordProblem(text) || contractProblems(text).length
+        || wrongPlanetSign(text, chart) || wrongCalculatedClaim(text, chart)
+        || wrongMoneyRulerClaim(text, chart, question) || relationshipProblem(text)
+        || mode !== TAROT_MODE && !explainMeaning && (incompleteMoneyExplanation(text, chart, question, length) || intentAnswerProblem(text, question))
+        || process.env.CHAT_FACT_GUARD === '1' && mode !== TAROT_MODE && astroFactProblems(text,{question:message,chart}).length;
+      const clarifyDetail = () => publishContext(detailClarification(question), 'detail-clarification', true);
+      // Validate after trimming so that a fallback cannot silently lose required facts.
       const publishFallback = (text, flags = {}) => {
         let fixed = conversationalOpening(text, history);
         const truncated = fixed.length > size.maxChars;
         if(truncated&&/управител/iu.test(question)&&houseMentions(question).length>1)
           return publishContext('Полный список управителей этих домов не помещается в выбранный размер ответа. Выбери подробный ответ или спроси о нескольких домах по очереди. Не буду обрезать список и пропускать часть вопроса.','ruler-list-size');
         if (truncated) fixed = lastFullSentence(fixed.slice(0, size.maxChars));
-        if (mode !== TAROT_MODE && length === 'detailed' && chatIntent(question) !== 'service' && fixed.length < 400) throw new Error('Local chat returned an incomplete detailed answer');
-        if (fixed.length < MIN_ANSWER_CHARS || hasFormalAddress(fixed) || hasInstructionEcho(fixed) || recordProblem(fixed) || contractProblems(fixed).length
-          || wrongPlanetSign(fixed, chart) || wrongCalculatedClaim(fixed, chart)
-          || wrongMoneyRulerClaim(fixed, chart, question) || relationshipProblem(fixed)
-          || mode !== TAROT_MODE && !explainMeaning && (incompleteMoneyExplanation(fixed, chart, question, length) || intentAnswerProblem(fixed, question))
-          || process.env.CHAT_FACT_GUARD === '1' && mode !== TAROT_MODE && astroFactProblems(fixed,{question:message,chart}).length) {
+        if (invalidForPublication(fixed) || copiesMaterials(fixed,protectedMaterials) || unsafeChatAnswer(fixed,forecast?.date,{question:message})) {
+          if ((lengthRetry || flags.detailRecovered) && mode !== TAROT_MODE && length === 'detailed') return clarifyDetail();
           throw new Error('Local chat fallback failed answer validation');
         }
         onDelta?.(fixed, fixed);
         onDecision?.({stage:'publication',source:'server-fallback',changed:true,reason:Object.keys(flags).filter(k=>flags[k]===true).join(',')||'validation'});
         return {answer:fixed,model:null,answerSource:'server-fallback',length,truncated,contextVersion:chatContext.version,groundedFallback:true,learningSuggested:false,...flags};
+      };
+      const recoverDetail = (candidate, earlier) => {
+        signal?.throwIfAborted();
+        const fallback = !isGeneralAstrologyQuestion(question) && topicFallback();
+        const expanded = developedDetail(question, chart, fallback)
+          ?? complementaryExamples(earlier?.answer, candidate?.answer);
+        if (expanded) return publishFallback(expanded, { detailRecovered: true });
+        if (candidate) {
+          onDelta?.(candidate.answer, candidate.answer);
+          onDecision?.({stage:'publication',source:'model',changed:false,reason:'validated-brief-answer'});
+          return { answer:candidate.answer, model, answerSource:'model', length, truncated:false, contextVersion:chatContext.version,
+            ...(learningSignals ? { learningSuggested:candidate.learningSuggested } : {}) };
+        }
+        return fallback ? publishFallback(fallback, { detailRecovered: true }) : clarifyDetail();
       };
       const urgent=urgentHealthReply(message,history);
       if(urgent){onDelta?.(urgent.answer,urgent.answer);return {...urgent,length,contextVersion:chatContext.version};}
@@ -479,84 +508,106 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
         onDelta?.(answer, answer);
         return { answer, model: null, length, truncated: false, contextVersion: chatContext.version };
       }
-      const timeout = AbortSignal.timeout(MODEL_TIMEOUT_MS);
-      const response = await fetchImpl(ENDPOINT, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model,
-          stream: true,
-          think: false,
-          // Fixed context size: Ollama reloads the model whenever num_ctx changes between requests.
-          options: { temperature, num_predict: size.numPredict, num_ctx: 8192 },
-          system: firstPassSystem({message, chart, mode, history, learningSignals:signalProtocol, length, subject:forecast?.subject})
-            + (explanationRetry ? '\nОтветь на текущее намерение человека и соблюди запрошенное число шагов. Перечисляй денежных управителей только при прямом разборе источников дохода; в этом случае учти каждого из расчёта. Не цитируй это указание.' : '')
-            +(factRetry?'\nИсправь конкретную ошибку предыдущего ответа. Проверенный факт: '+factCorrection+' Сохрани вопрос и рассчитанные данные, не цитируй это указание.':'')
-            + (lengthRetry ? '\nПредыдущий ответ слишком краток для подробного режима. Раскрой тему в 5–8 содержательных предложениях: объяснение, пример и вывод, не меньше 400 символов. Не повторяй мысли и не добавляй неизвестных фактов.' : '')
-            + (styleRetry ? '\nИсправь обращение: только «ты», «тебе», «твой» и глаголы в единственном числе. Сохрани смысл и факты. Разговорный тон, без официальных приветствий и без цитирования этих правил.' : '') + (qualityRetry
-            ? '\nПовторная проверка ответа: не повторяй предложения. Положения планет в поле chart — уже рассчитанные факты; не исправляй их и не добавляй другие положения. Не меняй номера домов и знаки ASC/MC. Не добавляй аспектов, которых нет в chart.aspects; лучше объясни одно рассчитанное положение без аспекта. ' + (chart?.relationship
-              ? partnerTurn === 'partnership'
-                ? 'Приведи новое бытовое проявление партнёрства. Обоснуй его стабильным знаком Луны или Венеры из расчёта, без оговорки и повторения портрета.'
-                : 'Опирайся на рассчитанный 7-й дом и его основного управителя. Свяжи реальные положения с поступками в паре. Если точного времени нет, возьми только стабильное положение планеты в знаке и не называй дома.'
-              : 'Возьми одно положение из chart и объясни его простыми словами.')
-            : ''),
-          prompt: chatPrompt({ message, history: mode === TAROT_MODE ? history : historyForQuestion(history, message), forecast, visitorName, visitorGender, length, materials, chart, mode,
-            tone:serious ? 'serious' : tone }),
-        }),
-        // Also stops generation when the visitor presses Stop or leaves the page.
-        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      });
-      if (!response.ok) throw new Error(`Local chat HTTP ${response.status}`);
+      const promptHistory = mode === TAROT_MODE ? history : historyForQuestion(history, message);
+      const methodics = process.env.ANNA_REFERENCE_KNOWLEDGE === '19' && mode !== TAROT_MODE ? methodicReference(message,promptHistory) : null;
+      protectedMaterials = methodics ? [...materials, ...methodics.entries] : materials;
       let text = '';
       let thinking = '';
       let doneReason = null;
       let tokenUsage = null;
-      for await (const event of ndjson(response.body)) {
-        if (event.error) throw new Error(`Local chat error: ${event.error}`);
-        if(typeof event.thinking==='string')thinking+=event.thinking;
-        if (typeof event.response === 'string' && event.response) {
-          text += event.response;
-          if (text.length > size.maxChars + (signalProtocol ? LEARNING_SIGNAL.length + 8 : 0)) { doneReason = 'length'; break; }
-          // Hold the reply until address, greeting and calculated facts have all passed validation.
+      try {
+        const timeout = AbortSignal.timeout(MODEL_TIMEOUT_MS);
+        const response = await fetchImpl(ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model,
+            stream: true,
+            think: false,
+            // Fixed context size: Ollama reloads the model whenever num_ctx changes between requests.
+            options: { temperature, num_predict: size.numPredict, num_ctx: 8192 },
+            system: firstPassSystem({message, chart, mode, history, learningSignals:signalProtocol, length, subject:forecast?.subject})
+              + (explanationRetry ? '\nОтветь на текущее намерение человека и соблюди запрошенное число шагов. Перечисляй денежных управителей только при прямом разборе источников дохода; в этом случае учти каждого из расчёта. Не цитируй это указание.' : '')
+              +(factRetry?'\nИсправь конкретную ошибку предыдущего ответа. Проверенный факт: '+factCorrection+' Сохрани вопрос и рассчитанные данные, не цитируй это указание.':'')
+              + (lengthRetry ? '\nРазверни ответ на исходный вопрос. Если передан draft, сохрани полезную мысль и покажи на одном бытовом примере, что она значит. Используй только известные факты, без повторов и общих фраз.' : '')
+              + (styleRetry ? '\nИсправь обращение: только «ты», «тебе», «твой» и глаголы в единственном числе. Сохрани смысл и факты. Разговорный тон, без официальных приветствий и без цитирования этих правил.' : '') + (qualityRetry
+              ? '\nПовторная проверка ответа: не повторяй предложения. Положения планет в поле chart — уже рассчитанные факты; не исправляй их и не добавляй другие положения. Не меняй номера домов и знаки ASC/MC. Не добавляй аспектов, которых нет в chart.aspects; лучше объясни одно рассчитанное положение без аспекта. ' + (chart?.relationship
+                ? partnerTurn === 'partnership'
+                  ? 'Приведи новое бытовое проявление партнёрства. Обоснуй его стабильным знаком Луны или Венеры из расчёта, без оговорки и повторения портрета.'
+                  : 'Опирайся на рассчитанный 7-й дом и его основного управителя. Свяжи реальные положения с поступками в паре. Если точного времени нет, возьми только стабильное положение планеты в знаке и не называй дома.'
+                : 'Возьми одно положение из chart и объясни его простыми словами.')
+              : ''),
+            prompt: chatPrompt({ message, history: promptHistory, methodics, forecast, visitorName, visitorGender, length, materials, chart, mode,
+              tone:serious ? 'serious' : tone, draft: lengthRetry ? briefCandidate?.answer : null }),
+          }),
+          // Also stops generation when the visitor presses Stop or leaves the page.
+          signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        });
+        if (!response.ok) throw new Error(`Local chat HTTP ${response.status}`);
+        for await (const event of ndjson(response.body)) {
+          if (event.error) throw new Error(`Local chat error: ${event.error}`);
+          if(typeof event.thinking==='string')thinking+=event.thinking;
+          if (typeof event.response === 'string' && event.response) {
+            text += event.response;
+            if (text.length > size.maxChars + (signalProtocol ? LEARNING_SIGNAL.length + 8 : 0)) { doneReason = 'length'; break; }
+            // Hold the reply until address, greeting and calculated facts have all passed validation.
+          }
+          if (event.done) {doneReason = event.done_reason ?? 'stop';tokenUsage={promptTokens:event.prompt_eval_count??null,answerTokens:event.eval_count??null};}
         }
-        if (event.done) {doneReason = event.done_reason ?? 'stop';tokenUsage={promptTokens:event.prompt_eval_count??null,answerTokens:event.eval_count??null};}
+      } catch (error) {
+        if (lengthRetry && briefCandidate && !signal?.aborted) return recoverDetail(briefCandidate);
+        throw error;
       }
       let truncated = doneReason === 'length';
       onTrace?.({rawText:text,thinking,doneReason,qualityRetry,styleRetry,factRetry,explanationRetry,lengthRetry,tokenUsage,signal:learningSignalDiagnostics(text)});
-      if (!truncated && doneReason !== 'stop') throw new Error('Local chat returned an incomplete response');
+      if (!truncated && doneReason !== 'stop') {
+        if (lengthRetry && briefCandidate && !signal?.aborted) return recoverDetail(briefCandidate);
+        throw new Error('Local chat returned an incomplete response');
+      }
       const parsed = extractLearningSignal(text);
       const cleaned = cleanRepeatedSentences(truncated ? lastFullSentence(parsed.answer.slice(0, size.maxChars)) : parsed.answer).trim()
         .replace(/(?<!\p{L})(?:Смотр|Смотрр|Смот),/giu, 'Смотри,');
-      if(mode!==TAROT_MODE){
-        const clarification=ungroundedPlacementReply(cleaned,{chart,question,message,forecast,history});
-        if(clarification)return publishContext(clarification,'unverified-natal-placement');
-      }
-      if (cleaned.length < MIN_ANSWER_CHARS) throw new Error('Local chat returned an invalid answer');
+      const clarification = mode !== TAROT_MODE && ungroundedPlacementReply(cleaned,{chart,question,message,forecast,history});
+      const detailed = mode !== TAROT_MODE && length === 'detailed';
+      if (!detailed && cleaned.length < MIN_ANSWER_CHARS) throw new Error('Local chat returned an invalid answer');
       let answer = conversationalOpening(cleaned, history);
       if (answer.length > size.maxChars) {
         truncated = true;
         answer = lastFullSentence(answer.slice(0, size.maxChars));
         if (answer.length < MIN_ANSWER_CHARS) answer = conversationalOpening(SAFE_FALLBACK_ANSWER, history);
       }
-      // A detailed reply must develop the topic, including after a style retry.
-      // Never pad an undersized answer with unrelated generic reassurance.
-      if (mode !== TAROT_MODE && length === 'detailed' && answer.length < 400 && cleaned !== scopePolicy.reply) {
-        if (!lengthRetry) return createLocalChat({model,fetchImpl,learningSignals,onTrace,onDecision}).answer({message,history,forecast,visitorName,visitorGender,signal,length,materials,chart,mode,tone,onDelta,temperature:0.1,qualityRetry,styleRetry,factRetry,factCorrection,explanationRetry,lengthRetry:true});
-        if (!isGeneralAstrologyQuestion(question)) {
-          const fallback = topicFallback();
-          if (fallback) return publishFallback(fallback);
+      // Never publish the first attempt while rewriting it. A stopped stream
+      // with a short answer is distinct from a network or transport failure above.
+      if (detailed && cleaned.length < DETAIL_TARGET && cleaned !== scopePolicy.reply) {
+        const useful = !truncated && !clarification && usefulBriefExplanation(cleaned, question)
+          && !invalidForPublication(answer) && !repeatedSimplification(answer,message,history)
+          && cleanRepeatedSentences(parsed.answer).trim() === parsed.answer.trim()
+          && !unsafeChatAnswer(answer,forecast?.date,{question:message}) && !copiesMaterials(answer,protectedMaterials)
+          && (!signalProtocol || learningSignalDiagnostics(text).formatValid);
+        if (!lengthRetry) {
+          const candidate = useful ? { answer, learningSuggested: parsed.learningSuggested } : null;
+          return createLocalChat({model,fetchImpl,learningSignals,onTrace,onDecision}).answer({message,history,forecast,visitorName,visitorGender,signal,length,materials,chart,mode,tone,onDelta,temperature:0.1,qualityRetry,styleRetry,factRetry,factCorrection,explanationRetry,lengthRetry:true,briefCandidate:candidate});
         }
-        throw new Error('Local chat returned an incomplete detailed answer');
+        const best = useful ? { answer, learningSuggested: parsed.learningSuggested } : briefCandidate;
+        return recoverDetail(best, briefCandidate);
+      }
+      if (clarification) {
+        if (lengthRetry && briefCandidate) return recoverDetail(briefCandidate);
+        return publishContext(clarification, 'unverified-natal-placement');
+      }
+      if (methodics && copiesMaterials(answer,methodics.entries)) {
+        if (detailed) return recoverDetail(briefCandidate);
+        return publishContext(detailClarification(question),'methodic-verbatim',true);
       }
       if (hasFormalAddress(answer)) {
         if (!styleRetry) return createLocalChat({ model, fetchImpl, learningSignals, onTrace, onDecision }).answer({ message, history, forecast, visitorName, visitorGender,
-          signal, length, materials, chart, mode, tone, onDelta, temperature: 0.15, qualityRetry, styleRetry: true, factRetry, factCorrection, explanationRetry, lengthRetry });
+          signal, length, materials, chart, mode, tone, onDelta, temperature: 0.15, qualityRetry, styleRetry: true, factRetry, factCorrection, explanationRetry, lengthRetry, briefCandidate });
         return publishFallback(topicFallback() ?? SAFE_FALLBACK_ANSWER, {styleFiltered:true});
       }
       const contractIssues=contractProblems(answer);
       if(contractIssues.length){
         onDecision?.({stage:'validation',reason:'answer-contract',issues:contractIssues});
-        if(!explanationRetry)return createLocalChat({model,fetchImpl,learningSignals,onTrace,onDecision}).answer({message,history,forecast,visitorName,visitorGender,signal,length,materials,chart,mode,tone,onDelta,temperature:0.1,qualityRetry,styleRetry,factRetry,factCorrection,explanationRetry:true,lengthRetry});
+        if(!explanationRetry)return createLocalChat({model,fetchImpl,learningSignals,onTrace,onDecision}).answer({message,history,forecast,visitorName,visitorGender,signal,length,materials,chart,mode,tone,onDelta,temperature:0.1,qualityRetry,styleRetry,factRetry,factCorrection,explanationRetry:true,lengthRetry,briefCandidate});
         const fallback=topicFallback();
         if(fallback)return publishFallback(fallback,{explanationFiltered:true});
         throw new Error('Local chat violated the answer contract');
@@ -564,7 +615,7 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
       const factIssues=process.env.CHAT_FACT_GUARD==='1'&&mode!==TAROT_MODE?astroFactProblems(answer,{question:message,chart}):[];
       if(factIssues.length){
         const correction=factIssues.slice(0,2).map(x=>x.correction).join(' ');
-        if(!factRetry)return createLocalChat({model,fetchImpl,learningSignals,onTrace,onDecision}).answer({message,history,forecast,visitorName,visitorGender,signal,length,materials,chart,mode,tone,onDelta,temperature:0.1,qualityRetry,styleRetry,factRetry:true,factCorrection:correction,explanationRetry,lengthRetry});
+        if(!factRetry)return createLocalChat({model,fetchImpl,learningSignals,onTrace,onDecision}).answer({message,history,forecast,visitorName,visitorGender,signal,length,materials,chart,mode,tone,onDelta,temperature:0.1,qualityRetry,styleRetry,factRetry:true,factCorrection:correction,explanationRetry,lengthRetry,briefCandidate});
         if (isGeneralAstrologyQuestion(question) || !chart && astroReference(question,history)?.topics?.length) return publishFallback(correction,{factFiltered:true});
         const fallback = topicFallback();
         if (fallback) return publishFallback(fallback,{factFiltered:true});
@@ -578,22 +629,22 @@ export function createLocalChat({ model, fetchImpl = fetch, learningSignals = pr
           throw new Error('Local chat contradicted the calculated chart');
         }
         return createLocalChat({ model, fetchImpl, learningSignals, onTrace, onDecision }).answer({ message, history, forecast, visitorName, visitorGender, signal,
-          length, materials, chart, mode, tone, onDelta, temperature: 0.1, qualityRetry: true, styleRetry, factRetry, factCorrection, explanationRetry, lengthRetry });
+          length, materials, chart, mode, tone, onDelta, temperature: 0.1, qualityRetry: true, styleRetry, factRetry, factCorrection, explanationRetry, lengthRetry, briefCandidate });
       }
       if (recordProblem(answer) || mode!==TAROT_MODE&&(hasInstructionEcho(answer)||repeatedSimplification(answer,message,history))) {
-        if (!explanationRetry) return createLocalChat({model,fetchImpl,learningSignals,onTrace,onDecision}).answer({message,history,forecast,visitorName,visitorGender,signal,length,materials,chart,mode,tone,onDelta,temperature:0.1,qualityRetry,styleRetry,factRetry,factCorrection,explanationRetry:true,lengthRetry});
+        if (!explanationRetry) return createLocalChat({model,fetchImpl,learningSignals,onTrace,onDecision}).answer({message,history,forecast,visitorName,visitorGender,signal,length,materials,chart,mode,tone,onDelta,temperature:0.1,qualityRetry,styleRetry,factRetry,factCorrection,explanationRetry:true,lengthRetry,briefCandidate});
         const fallback=topicFallback();
         if(fallback)return publishFallback(fallback,{explanationFiltered:true});
         throw new Error('Local chat did not use the supplied chart records');
       }
       if (mode !== TAROT_MODE && !explainMeaning && intentAnswerProblem(answer, question)) {
-        if (!explanationRetry) return createLocalChat({model,fetchImpl,learningSignals,onTrace,onDecision}).answer({message,history,forecast,visitorName,visitorGender,signal,length,materials,chart,mode,tone,onDelta,temperature:0.1,qualityRetry,styleRetry,factRetry,factCorrection,explanationRetry:true,lengthRetry});
+        if (!explanationRetry) return createLocalChat({model,fetchImpl,learningSignals,onTrace,onDecision}).answer({message,history,forecast,visitorName,visitorGender,signal,length,materials,chart,mode,tone,onDelta,temperature:0.1,qualityRetry,styleRetry,factRetry,factCorrection,explanationRetry:true,lengthRetry,briefCandidate});
         const fallback = topicFallback();
         if (fallback) return publishFallback(fallback,{explanationFiltered:true});
         throw new Error('Local chat did not answer the current question');
       }
       if (mode !== TAROT_MODE && !explainMeaning && incompleteMoneyExplanation(answer, chart, groundingQuestion(message, history), length)) {
-        if (!explanationRetry) return createLocalChat({model,fetchImpl,learningSignals,onTrace,onDecision}).answer({message,history,forecast,visitorName,visitorGender,signal,length,materials,chart,mode,tone,onDelta,temperature:0.1,qualityRetry,styleRetry,factRetry,factCorrection,explanationRetry:true,lengthRetry});
+        if (!explanationRetry) return createLocalChat({model,fetchImpl,learningSignals,onTrace,onDecision}).answer({message,history,forecast,visitorName,visitorGender,signal,length,materials,chart,mode,tone,onDelta,temperature:0.1,qualityRetry,styleRetry,factRetry,factCorrection,explanationRetry:true,lengthRetry,briefCandidate});
         return publishFallback(calculatedMoneyExplanation(chart, question, length),{explanationFiltered:true});
       }
       onDelta?.(answer, answer);

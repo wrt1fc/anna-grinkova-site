@@ -8,7 +8,8 @@ import { hashPassword } from '../server/auth.js';
 import { forecastForDate, moscowDate, readingCardKey, tarotForDate, tarotForReading } from '../server/daily-forecast.js';
 import { PLANS, publicPlan } from '../server/plans.js';
 import { CRISIS_ANSWER } from '../server/crisis.js';
-import { SAFE_FALLBACK_ANSWER } from '../server/chat-safety.js';
+import { createConcurrencyGate, SAFE_FALLBACK_ANSWER } from '../server/chat-safety.js';
+import { randomUUID } from 'node:crypto';
 
 const PASSWORD = 'Very-long-password1!';
 // A model reply that names the drawn card, as the guard of the route requires.
@@ -17,10 +18,10 @@ const ANSWER = answerFor('Суд');
 const CODE_SECRET = 'test-secret-with-at-least-thirty-two-characters';
 const readingCard = (userId, round, position) => tarotForReading(readingCardKey(CODE_SECRET), { userId, day: moscowDate(), round, position });
 
-async function fixture(run, { chatWriter } = {}) {
+async function fixture(run, { chatWriter, chatGate } = {}) {
   const store = await createStore('pglite:memory');
   const metrics = createMetrics(store, { day: () => moscowDate() });
-  const server = createServer({ store, chatWriter, metrics, mailDailyLimit: 100, codeSecret: 'test-secret-with-at-least-thirty-two-characters',
+  const server = createServer({ store, chatWriter, chatGate, metrics, mailDailyLimit: 100, codeSecret: 'test-secret-with-at-least-thirty-two-characters',
     chatLimiter: createTrafficLimiter({ perIpLimit: 50, globalLimit: 100 }), trafficLimiter: createTrafficLimiter({ perIpLimit: 500, globalLimit: 1000 }) });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -39,6 +40,93 @@ async function fixture(run, { chatWriter } = {}) {
 
 const steadyWriter = (seen = []) => ({ async answer(input) { seen.push(input); return { answer: answerFor(input.forecast?.card?.name ?? 'Суд') }; } });
 const fiveFor = (day, userId) => Array.from({ length: 5 }, (_, position) => tarotForDate(day, userId, position).number);
+
+const mirrorQuestion = 'Что для меня может значить сегодняшняя карта «Зеркало»? Помоги разобраться в её образе.';
+
+test('a card reading survives a lost final response and a restarted chat with the model disabled', async () => {
+  await fixture(async ({ store, signIn, base }) => {
+    const { cookie, userId } = await signIn();
+    await store.setChatConsent(userId, true);
+    const requestId = randomUUID();
+    const body = { message: mirrorQuestion, draw: 2, length: 'detailed', requestId };
+    const first = await fetch(base + '/api/chat', { method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal(first.status, 200);
+    await first.body.cancel(); // The client never consumed the completed reply.
+    const savedAnswer = (await store.listChatMessages(userId)).at(-1).content;
+    assert.ok(savedAnswer.includes('«Зеркало»') && savedAnswer.length >= 400);
+    const restarted = createServer({ store, codeSecret: CODE_SECRET, chatWriter: null });
+    await new Promise(resolve => restarted.listen(0, '127.0.0.1', resolve));
+    try {
+      const post = input => fetch(`http://127.0.0.1:${restarted.address().port}/api/chat`, {
+        method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
+      for (let i = 0; i < 2; i++) {
+        const replay = await post({ ...body, length: 'short', draw: 0 });
+        assert.equal(replay.status, 200);
+        assert.equal((await replay.json()).answer, savedAnswer);
+      }
+      assert.equal((await store.welcomeBonus(userId)).remainingQuestions, 2);
+      assert.equal((await store.listChatMessages(userId)).length, 2);
+      const collision = await post({ ...body, message: 'Что означает карта «Мост»?' });
+      assert.equal(collision.status, 409);
+      const fresh = await post({ ...body, requestId: randomUUID() });
+      assert.equal(fresh.status, 200, 'a new deliberate submission is a new turn');
+      assert.equal((await store.welcomeBonus(userId)).remainingQuestions, 1);
+      assert.equal((await store.listChatMessages(userId)).length, 4);
+    } finally { await new Promise(resolve => restarted.close(resolve)); }
+  }, { chatWriter: null });
+});
+
+test('two actual generation failures refund the questions and the daily card still answers with all model slots occupied', async () => {
+  const chatGate = createConcurrencyGate(1);
+  let calls = 0;
+  await fixture(async ({ store, signIn, request }) => {
+    const { cookie, userId } = await signIn();
+    const post = body => request('/api/chat', { method: 'POST', cookie, body });
+    for (let i = 0; i < 2; i++) {
+      const failed = await post({ message: 'Что для меня важно в отношениях?', length: 'detailed' });
+      assert.equal(failed.response.status, 503);
+      assert.equal((await store.welcomeBonus(userId)).remainingQuestions, 3);
+    }
+    const release = chatGate.tryAcquire();
+    assert.ok(release);
+    try {
+      const id = randomUUID();
+      for (let i = 0; i < 2; i++) {
+        const card = await post({ message: mirrorQuestion, requestId: id, length: 'detailed' });
+        assert.equal(card.response.status, 200);
+        assert.equal(card.data.context.scope, 'day-card');
+        assert.equal((await store.welcomeBonus(userId)).remainingQuestions, 2);
+      }
+      assert.equal(calls, 2);
+      assert.equal(chatGate.active, 1);
+    } finally { release(); }
+  }, { chatGate, chatWriter: { async answer() { calls++; throw Error('test: incomplete detailed answer'); } } });
+});
+
+test('concurrent deliveries of the same card use the last question only once, including across web processes', async () => {
+  await fixture(async ({ store, signIn, base }) => {
+    const { cookie, userId } = await signIn();
+    await store.consumeWelcomeQuestion(userId);
+    await store.consumeWelcomeQuestion(userId);
+    const other = createServer({ store, codeSecret: CODE_SECRET });
+    await new Promise(resolve => other.listen(0, '127.0.0.1', resolve));
+    try {
+      const peer = `http://127.0.0.1:${other.address().port}`;
+      const requestId = randomUUID();
+      const post = (url, id) => fetch(url + '/api/chat', { method: 'POST',
+        headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: mirrorQuestion, requestId: id }) });
+      const deliveries = await Promise.all([post(base, requestId), post(base, requestId), post(peer, requestId)]);
+      assert.deepEqual(deliveries.map(r => r.status), [200, 200, 200]);
+      const bodies = await Promise.all(deliveries.map(r => r.json()));
+      assert.ok(bodies.every(r => r.answer === bodies[0].answer && r.historySaved === null));
+      assert.equal((await store.welcomeBonus(userId)).remainingQuestions, 0);
+      assert.deepEqual(await store.listChatMessages(userId), []);
+      assert.equal((await post(peer, randomUUID())).status, 402);
+    } finally { await new Promise(resolve => other.close(resolve)); }
+  });
+});
 
 test('every account gets its own five cards for the day, stable and distinct', () => {
   const day = '2026-10-07';

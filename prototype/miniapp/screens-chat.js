@@ -252,10 +252,23 @@ function limitSheet(subscriptionRequired = false) {
   openSheet('Вопросы закончились', body);
 }
 
-async function send(text, { retrying = false } = {}) {
+function newRequestId() {
+  const crypto = globalThis.crypto;
+  if (crypto?.randomUUID) return crypto.randomUUID();
+  // Older webviews provide secure random bytes but no randomUUID method.
+  if (!crypto?.getRandomValues) return undefined;
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
+
+async function send(text, { retrying = false, requestId } = {}) {
   const message = text.trim();
   if (busy || historyBusy || !message || message.length > MAX_CHARS) return;
   if (!app.me) { app.pendingQuestion = message; app.requireRegistration('chat'); return; }
+  if (!retrying) requestId = newRequestId();
   busy = true; transcriptTouched = true; ++transcriptRevision;
   syncHistoryControls();
   const selected = contextSnapshot();
@@ -271,7 +284,7 @@ async function send(text, { retrying = false } = {}) {
   try {
     const response = await fetch('/api/chat', { method: 'POST', credentials: 'same-origin', signal: replyController.signal,
       headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-      body: JSON.stringify({ message, history: history.slice(-HISTORY_ITEMS), length: $('#chat-reply-length input:checked')?.value || 'medium', tone: 'normal', profileId: personId,
+      body: JSON.stringify({ message, requestId, history: history.slice(-HISTORY_ITEMS), length: $('#chat-reply-length input:checked')?.value || 'medium', tone: 'normal', profileId: personId,
         draw: !personId ? activeIdeaDraw() ?? (app.dayCardContext?.date === new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Moscow' }).format(new Date())
           ? app.dayCardContext.position : 0) : 0 }) });
     if (!sameContext(selected)) return;
@@ -320,7 +333,7 @@ async function send(text, { retrying = false } = {}) {
       if (busy || historyBusy || !sameContext(selected)) return;
       userBubble.closest('.msg').remove();
       bubble.closest('.msg').remove();
-      return send(message, { retrying: true });
+      return send(message, { retrying: true, requestId });
     });
     const actions = node('div', 'bubble-actions'); actions.append(retry);
     bubble.append(actions);

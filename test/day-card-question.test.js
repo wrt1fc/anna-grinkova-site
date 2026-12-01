@@ -11,6 +11,9 @@ const discuss = (message, history = []) => dayCardForQuestion(chatTurnFormat(mes
 test('a named card stays the subject even when the draw changes, and an unnamed daily card uses the selected slot', () => {
   const prompt = 'Что для меня может значить сегодняшняя карта «Зеркало»? Помоги разобраться в её образе.';
   assert.equal(discuss(prompt).card.name, 'Зеркало');
+  for (const typed of ['Что означает для меня сегодняшняя карта „Зеркало“?', 'Мне выпала карта «Зеркало». Что она означает?', 'Карта дня «Зеркало» — как её понять?']) {
+    assert.equal(discuss(typed).card.name, 'Зеркало', typed);
+  }
   assert.equal(discuss('Что означает карта дня?').card.name, tarotForDate(day, owner, draw).name);
   for (const other of ['Что значит моя карта?', 'Что означает моя натальная карта?', 'Что означает карта «Мир»?',
     'Расскажи про карту «Мост» и карту «Дом»', 'Почему разбилось зеркало?', 'Что значит банковская карта?']) {

@@ -5,8 +5,8 @@ import { $, app, birth, planLine, refreshMe, screenEl, setNote } from './state.j
 import { node } from './sheet.js';
 import { pickCity, pickDate, pickTime } from './pickers.js?v=2';
 import { bindInfo, enterDay, enterHome, enterNatal, enterWeek } from './screens-info.js?v=6';
-import { bindChat, enterChat, resetChat } from './screens-chat.js?v=16';
-import { bindCard, enterCard, resetCard } from './screens-card.js?v=14';
+import { bindChat, enterChat, resetChat } from './screens-chat.js?v=17';
+import { bindCard, enterCard, resetCard } from './screens-card.js?v=15';
 import { bindPay, bindPeople, enterPay, enterPeople, enterPlan, enterProfile, renderProfileQuota } from './screens-account.js?v=7';
 import { bindPromo, showOpeningPromo, syncPromoButtons } from './promo.js?v=1';
 

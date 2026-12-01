@@ -163,7 +163,7 @@ function createAccounts(q, transaction) {
       await tx.lockUser(userId);
       const user = await tx.q.one('SELECT email FROM users WHERE id = $1', [userId]);
       if (!user) return false;
-      for (const table of ['chat_messages', 'chart_profiles', 'birth_profiles', 'sessions']) {
+      for (const table of ['day_card_receipts', 'chat_messages', 'chart_profiles', 'birth_profiles', 'sessions']) {
         await tx.q.run(`DELETE FROM ${table} WHERE user_id = $1`, [userId]);
       }
       await tx.q.run('DELETE FROM auth_challenges WHERE user_id = $1 OR email = $2', [userId, user.email]);
@@ -198,6 +198,7 @@ function createAccounts(q, transaction) {
   // Daily housekeeping: expired sessions and codes, old daily counters and processed payment notifications.
   async function pruneExpired(now = Date.now()) {
     const day = (ms) => new Date(ms).toISOString().slice(0, 10);
+    await q.run('DELETE FROM day_card_receipts WHERE expires_at <= $1', [now]);
     return {
       sessions: await q.run('DELETE FROM sessions WHERE expires_at <= $1', [now]),
       challenges: await q.run('DELETE FROM auth_challenges WHERE expires_at <= $1', [now]),

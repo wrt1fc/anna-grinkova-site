@@ -122,6 +122,17 @@ const MIGRATIONS = [
   `
   ALTER TABLE users ADD COLUMN fortuna_question_used BOOLEAN;
   `,
+  // 8: replay one completed day-card question after a broken connection.
+  `
+  CREATE TABLE day_card_receipts (
+    user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    request_id UUID NOT NULL, question_key TEXT NOT NULL, card_number INTEGER NOT NULL,
+    edition INTEGER NOT NULL, stage INTEGER NOT NULL, answer_length TEXT NOT NULL, day TEXT NOT NULL,
+    filtered BOOLEAN NOT NULL, history_saved BOOLEAN, expires_at BIGINT NOT NULL,
+    PRIMARY KEY (user_id, request_id)
+  );
+  CREATE INDEX day_card_receipts_expiry ON day_card_receipts(expires_at);
+  `,
 ];
 
 const MIGRATION_LOCK = 71_412_026; // any constant shared by all app servers

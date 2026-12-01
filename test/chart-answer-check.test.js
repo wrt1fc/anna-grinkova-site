@@ -99,10 +99,13 @@ test('a detailed money length retry cannot publish a generic natal fallback',asy
     calls++;
     return {ok:true,body:new ReadableStream({start(c){c.enqueue(new TextEncoder().encode(JSON.stringify({response:'Доход зависит от выбранного дела.',done:true,done_reason:'stop'})+'\n'));c.close();}})};
   }});
-  // Its topic-specific calculated fallback is currently too brief for detailed
-  // mode. Fail honestly rather than replacing the money topic with Sun/Moon.
-  await assert.rejects(writer.answer({message,history:[],forecast:chatForecastContext(forecastForDate('2026-10-31')),chart:moneyChart,length:'detailed',onDelta:d=>deltas.push(d)}),/incomplete detailed answer/);
-  assert.equal(calls,2);assert.deepEqual(deltas,[]);
+  const result=await writer.answer({message,history:[],forecast:chatForecastContext(forecastForDate('2026-10-31')),chart:moneyChart,length:'detailed',onDelta:d=>deltas.push(d)});
+  assert.equal(calls,2);
+  assert.equal(result.groundedFallback,true);
+  assert.match(result.answer,/Меркурий.*9 доме/u);
+  assert.doesNotMatch(result.answer,/Доход зависит от выбранного дела|Солнце|Луна/u);
+  assert.equal(wrongCalculatedClaim(result.answer,moneyChart),false);
+  assert.deepEqual(deltas,[result.answer]);
 });
 
 test('a repeated brief full natal reply publishes a validated developed natal fallback',async()=>{

@@ -4,7 +4,12 @@ import { cardFromDayCardAnswer } from './day-card-chat.js';
 
 // The card button sends an ordinary editable question. A visitor can also type it,
 // or send yesterday's draft after the draw changes at midnight.
-const meaning = /^(?:(?:а\s+)?что\s+(?:(?:для\s+меня|может)\s+)*(?:значит|значить|означает|означать)|(?:расскажи\s+(?:мне\s+)?про|объясни|разбери))\s+(?:(?:моя|мою|сегодняшняя|сегодняшнюю|метафорическая|метафорическую)\s+)*карт[ау](?:\s+дня)?(?:\s+[«"„“]?([а-яё]+)[»"“”]?)?[?!.…]*(?:\s+помоги\s+разобраться\s+в\s+е[её]\s+образе[.!?…]*)?$/iu;
+const cardPhrase = String.raw`(?:(?:моя|мою|сегодняшняя|сегодняшнюю|метафорическая|метафорическую)\s+)*карт[ау](?:\s+дня)?(?:\s+[«"„“]?([а-яё]+)[»"“”]?)?`;
+const askMeaning = String.raw`что\s+(?:(?:для\s+меня|может)\s+)*(?:значит|значить|означает|означать)(?:\s+для\s+меня)?`;
+const meaning = new RegExp(String.raw`^(?:а\s+)?(?:` + askMeaning + String.raw`|расскажи\s+(?:мне\s+)?про|объясни|разбери)\s+` + cardPhrase
+  + String.raw`[?!.…]*(?:\s+помоги\s+разобраться\s+в\s+е[её]\s+образе[.!?…]*)?$`, 'iu');
+const drawnCard = new RegExp(String.raw`^(?:(?:сегодня\s+)?мне\s+выпала\s+)?` + cardPhrase
+  + String.raw`[.,!?:—\s]+(?:что\s+(?:она|это)\s+(?:значит|означает)(?:\s+для\s+меня)?|как\s+е[её]\s+понять)[.!?…]*$`, 'iu');
 function cardClarification(text, length) {
   const wording = text.trim().replace(/^(объясни|расскажи|разбери)\s+(?:е[её]|этот)\s+образ\s+/iu, '$1 ');
   if (isSimplificationRequest(wording)) return 'short';
@@ -13,7 +18,8 @@ function cardClarification(text, length) {
 }
 
 function cardFromQuestion(text, day, owner, position, previousAnswer = null) {
-  const match = meaning.exec(text.trim());
+  const wording = text.trim();
+  const match = meaning.exec(wording) ?? drawnCard.exec(wording);
   if (!match) return null;
   if (match[1]) {
     const number = CARD_NAMES.findIndex(name => name.toLowerCase() === match[1].toLowerCase());
