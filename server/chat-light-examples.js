@@ -1,5 +1,6 @@
 import {elementOf} from './anna-method.js';
 import {careerPoint} from './career-reading.js';
+import {introduceExample} from './chat-example-intro.js';
 
 // Each scene shows what the interpretation can look like in an ordinary conversation.
 const workScenes = {
@@ -205,5 +206,6 @@ export function lightExampleFor({ kind, chart, previousExamples = [] }) {
   if (!Object.hasOwn(topicScenes, kind) || chart?.partner || chart?.partnerMissing || chart?.subject?.kind === 'unknown') return '';
   const personal = personalScenes(kind, chart);
   const candidates = personal.length && (kind === 'growth' || Object.hasOwn(moneyScenes, kind)) ? personal : [...personal, ...topicScenes[kind]];
-  return candidates.find(scene => scene && !previousExamples.some(text => text.includes(scene))) ?? '';
+  const scene = candidates.find(scene => scene && !previousExamples.some(text => text.includes(scene)));
+  return introduceExample(scene ?? '');
 }

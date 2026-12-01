@@ -1,6 +1,7 @@
 // Short everyday readings for the questions the site itself suggests.
 // Each variation borrows one stable, relevant placement from the open chart.
 import {elementOf, SIGN_PREPOSITIONAL} from './anna-method.js';
+import {introduceExample} from './chat-example-intro.js';
 import {POINT_NAMES} from './astro-chart.js';
 import {editorialSuggestion} from './chat-suggestions.js';
 import {careerReading} from './career-reading.js';
@@ -155,26 +156,26 @@ function everyday(chart, id, row, length, {plain,example,byChart,previous}) {
   const [key, first, scene, next, actions=approaches[key]] = row;
   const point = placement(chart,key);
   if (byChart && !point) return 'Чтобы связать предыдущий совет с этой картой, нужно уточнить время рождения. В пределах суток знак нужной для ответа планеты может меняться.';
-  if (!point) return plain || example ? scene : scene + ' Для личного разбора этого показателя нужно уточнить данные рождения.';
+  if (!point) return introduceExample(scene) + (plain || example ? '' : ' Для личного разбора этого показателя нужно уточнить данные рождения.');
   const element = elementOf(point.sign);
   const action = actions[element];
   const lead = first.replace('{action}',action);
-  if (plain || example) return previous?.includes(scene) ? next : scene;
+  if (plain || example) return previous?.includes(scene) ? next : introduceExample(scene);
   const fact = `${sameChart(chart)} ${POINT_NAMES[key]} ${inSign(point.sign)}.`;
   if (byChart) {
     const reason = chartTopic[id] ?? whyPoint[key];
     const chartClue = `С этим знаком связывают ${elementClue[element]}.`;
     if (length === 'short') return fact + ' ' + reason + ' ' + chartClue;
-    const exampleLine = previous?.includes(next) ? scene : next;
+    const exampleLine = previous?.includes(next) ? introduceExample(scene) : next;
     return fact + ' ' + reason + ' ' + chartClue + ' ' + exampleLine;
   }
   if (length === 'short') return lead + ' ' + fact;
   const body = lead + ' ' + fact + ' ' + whyPoint[key];
-  if (length !== 'detailed') return body + ' ' + scene;
+  if (length !== 'detailed') return body + '\n\n' + introduceExample(scene);
   const house = point.house && HOUSE_THEMES[point.house];
   const setting = house ? ` В этой карте у планеты ${point.house}-й дом. Его темы — ${house}.` : '';
   if (previous?.includes(scene)) return lead + ' ' + next + '\n\n' + fact + ' ' + whyPoint[key] + setting;
-  return body + setting + '\n\n' + scene + ' ' + next;
+  return body + setting + '\n\n' + introduceExample(scene) + ' ' + next;
 }
 
 const budgetStyles = {
@@ -217,7 +218,7 @@ function moneyHabits(chart, kind, length, {plain,byChart,previous,illustration='
     : style ? 'Например, можно ' + style[1] + '.' : 'Например, можно сначала отделить сумму на обязательные платежи, а остальное оставить на неделю.';
   const simple = confidence ? 'Допустим, до пятницы свободно три тысячи, а наушники стоят две. Хватит ли оставшейся тысячи на эти дни? С таким вопросом легче решить, покупать сейчас или подождать.' : scene;
   const next = confidence ? 'Можно заранее выбрать сумму, в пределах которой покупку удобно решать сразу. Если вещь стоит дороже, оставить себе вечер на раздумье.' : 'После первой недели стоит посмотреть, какие расходы было легко предвидеть. Для остальных удобно оставить небольшую свободную сумму.';
-  if (example && !byChart) return illustration || moneyConversations[kind][element] || moneyConversations[kind].general;
+  if (example && !byChart) return introduceExample(illustration || moneyConversations[kind][element] || moneyConversations[kind].general);
   if (plain && !byChart) return previous?.includes(simple) ? next : simple;
   const lead = confidence ? `${who} может быть проще решать, покупать ли вещь, когда уже ясно, сколько останется после покупки и хватит ли на обязательные платежи.`
     : style ? `${who} может подойти привычка ${style[0]}.` : 'Начать можно с двух способов: заранее разложить деньги по категориям или оставить общий лимит на неделю.';
@@ -232,7 +233,7 @@ function moneyHabits(chart, kind, length, {plain,byChart,previous,illustration='
   if (length === 'short') return lead + basis;
   const check = confidence ? simple : 'Так легче заметить, спокойнее ли с чётким планом или удобнее с гибким лимитом.';
   const evidence = confidence && style ? ` Эту подсказку даёт знак ${cusp.sign} в начале второго дома. С ним связывают ${elementClue[element]}.` : basis;
-  let body = lead + ' ' + (illustration || scene) + evidence;
+  let body = lead + '\n\n' + introduceExample(illustration || scene) + evidence;
   if (length === 'detailed') body += '\n\n' + next + (confidence && illustration ? '' : ' ' + check);
   else if (!confidence) body += ' ' + check;
   return body;

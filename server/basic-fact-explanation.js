@@ -1,6 +1,7 @@
 import {eligibleNatalFacts,ownPointQuestion,positionText} from './chat-fact-answers.js';
 import {calculatedPointMeaning,personalSolarSignAnswer} from './chart-answer-check.js';
 import {asksForMeaning, isExampleFollowUp, isElaborationFollowUp, isSimplificationRequest} from './chat-topics.js';
+import {introduceExample} from './chat-example-intro.js';
 
 export function plainAscendantDefinition(question,message,length,history=[]) {
  const original=question.split('\nУточнение: ')[0];
@@ -12,7 +13,8 @@ export function plainAscendantDefinition(question,message,length,history=[]) {
    const scene='Вот вы с подругой впервые пришли на танцы. Один человек сразу спрашивает, с кем встать в пару, другой с улыбкой наблюдает и подключается через минуту. Один зал, а знакомство начинается по-разному.';
    const options=isExampleFollowUp(message)?[scene,gathering,shorter]:isSimplificationRequest(message)?[shorter,gathering,scene]:[gathering,shorter,scene];
    const previous=history.filter(turn=>turn.role==='assistant').slice(-2);
-   return options.find(text=>!previous.some(turn=>turn.content.includes(text)))??options[0];
+   const chosen=options.find(text=>!previous.some(turn=>turn.content.includes(text)))??options[0];
+   return chosen===scene ? introduceExample(scene) : chosen;
  }
  const summary='Асцендент показывает, какой знак восходил на востоке в момент рождения. В астрологии по нему описывают первое впечатление: например, как человек знакомится или осваивается в новом месте.';
  if(length!=='detailed')return summary;

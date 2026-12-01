@@ -1,4 +1,5 @@
 import {elementOf, SIGN_PREPOSITIONAL} from './anna-method.js';
+import {introduceExample} from './chat-example-intro.js';
 import {explicitThirdPersonGender} from './chat-subject.js';
 import {isElaborationFollowUp, isExampleFollowUp, isMeaningClarification, requestsConversationExample, wantsNoAstroTerms} from './chat-topics.js';
 
@@ -60,13 +61,13 @@ export function restReading(chart, question, message, length, tone, serious, his
     const first=playful?variant.funny:example;
     const second=playful?variant.secondFunny:selected?'Можно спросить: «Хочешь сегодня '+variant.idea+'? Что для этого устроим?»':variant.example;
     const options = !playful && requestsConversationExample(message) ? [variant.dialogue,second,first] : [first,second,variant.dialogue];
-    return options.find(scene=>!history.some(turn=>turn.role==='assistant'&&turn.content.includes(scene)))
-      ?? 'После чего труднее всего переключиться на отдых? Подберу пример для этой ситуации.';
+    const fresh = options.find(scene=>!history.some(turn=>turn.role==='assistant'&&turn.content.includes(scene)));
+    return fresh ? introduceExample(fresh) : 'После чего труднее всего переключиться на отдых? Подберу пример для этой ситуации.';
   }
   if(brief&&selected)return 'Этому человеку может помочь '+variant.idea+'.';
-  if(brief)return length==='short'?variant.short:'Попробуй '+variant.idea+'. '+example;
+  if(brief)return length==='short'?variant.short:'Попробуй '+variant.idea+'.\n\n'+introduceExample(example);
   const lead=(selected?'Для восстановления этому человеку':'Чтобы отдохнуть, тебе')+' может подойти такой способ: '+variant.idea+'.';
   const fact='В '+(selected?'выбранной':'твоей')+' карте Луна в '+SIGN_PREPOSITIONAL[moon.sign]+'. По Луне в таком вопросе смотрят, что помогает почувствовать себя спокойнее.';
   if(length==='short')return lead+' '+fact;
-  return lead+' '+fact+'\n\n'+example+(length==='detailed'||isElaborationFollowUp(message)?' Можно сравнить два похожих вечера: после какого из них напряжение отпускало быстрее? По этому ощущению легче подобрать длину паузы и понять, когда хочется снова включиться в дела.':'');
+  return lead+' '+fact+'\n\n'+introduceExample(example)+(length==='detailed'||isElaborationFollowUp(message)?' Можно сравнить два похожих вечера: после какого из них напряжение отпускало быстрее? По этому ощущению легче подобрать длину паузы и понять, когда хочется снова включиться в дела.':'');
 }

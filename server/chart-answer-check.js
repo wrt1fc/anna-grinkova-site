@@ -1,4 +1,5 @@
 import { SIGN_PREPOSITIONAL } from './anna-method.js';
+import {introduceExample} from './chat-example-intro.js';
 import { QUALITIES, HOUSE_THEMES } from './relationship-context.js';
 import { POINT_NAMES } from './astro-chart.js';
 import {applicationClarification, asksForMeaning, isElaborationFollowUp, isExampleFollowUp, isNatalOverview, isSimplificationRequest, wantsNoAstroTerms} from './chat-topics.js';
@@ -375,10 +376,10 @@ export function strengthFollowUpAnswer(chart, withExample, illustration='', conv
     && !(key === 'sun' && chart.solarSignUncertain) && STRENGTH_EXAMPLES[chart.calculated.positions[key]?.sign]);
   if (!point) return null;
   const sign = chart.calculated.positions[point].sign;
-  const scene = illustration || (conversation ? strengthDialogues[sign] : '');
-  return withExample && scene ? `Вот как может проявиться умение ${STRENGTHS[sign]}. ${scene}`
-    : withExample ? `Например, вот как может выглядеть умение ${STRENGTHS[sign]}. ${STRENGTH_EXAMPLES[sign]}`
-    : `Речь об умении ${STRENGTHS[sign]}.`;
+  const meaning = `Речь об умении ${STRENGTHS[sign]}.`;
+  if (!withExample) return meaning;
+  const scene = illustration || (conversation ? strengthDialogues[sign] : STRENGTH_EXAMPLES[sign]);
+  return meaning + '\n\n' + introduceExample(scene);
 }
 
 const EVERYDAY_OVERVIEW = {
@@ -404,7 +405,7 @@ export function natalOverviewAnswer(chart, question, message, length='medium') {
   const sun=positions?.sun;
   if (!sun || !STRENGTHS[sun.sign] || chart.solarSignUncertain || chart.uncertainPositions?.includes('sun')) return null;
   const strength=STRENGTHS[sun.sign], example=STRENGTH_EXAMPLES[sun.sign];
-  if (isExampleFollowUp(message)) return example;
+  if (isExampleFollowUp(message)) return introduceExample(example);
   if (isSimplificationRequest(message)||asksForMeaning(message)) return EVERYDAY_OVERVIEW[sun.sign];
   if (!isNatalOverview(message)&&!isElaborationFollowUp(message)) return null;
   const opening=`Возможно, тебе хорошо удаётся ${strength}. В твоей карте Солнце в ${SIGN_PREPOSITIONAL[sun.sign]}. В астрологии его связывают с тем, как человек выбирает цель и движется к ней.`;
@@ -414,7 +415,7 @@ export function natalOverviewAnswer(chart, question, message, length='medium') {
   const mood=moon&&QUALITIES[moon.sign]&&!chart.uncertainPositions?.includes('moon')
     ? `\n\nЕсть и другая сторона — что помогает тебе почувствовать себя на своём месте. В карте Луна в ${SIGN_PREPOSITIONAL[moon.sign]}. В таком прочтении важны ${QUALITIES[moon.sign]}. Вспомни вечер после напряжённого дня. В какой момент стало хоть чуть-чуть легче?`
     : '\n\nВспомни похожий момент из своей жизни. Что в нём особенно тебя увлекло? Иногда любимая часть дела занимает всего пять минут, но именно ради неё хочется продолжать.';
-  return opening+' Например, вот как это может выглядеть. '+example+mood;
+  return opening+'\n\n'+introduceExample(example)+mood;
 }
 function groundedStrengths(facts, length, selected, illustration) {
   const sun = facts.positions.sun;
@@ -431,7 +432,7 @@ function groundedStrengths(facts, length, selected, illustration) {
     ? ` Ещё может получаться ${second}. Такое прочтение даёт Меркурий в ${SIGN_PREPOSITIONAL[mercury.sign]}, когда речь об общении и учёбе.`
     : '';
   if (strength && illustration && length === 'medium') {
-    return opening + ' ' + illustration + (another ? '\n\n' + another.trimStart() : '');
+    return opening + '\n\n' + introduceExample(illustration) + (another ? '\n\n' + another.trimStart() : '');
   }
   if (selected) {
     const example = 'Посмотри, проявлялось ли это в обычной жизни. Например, в разговоре с близкими или в деле, где нужно с кем-то договориться. Можно вспомнить пару ситуаций и сравнить, что помогло в каждой. Так яснее, какие навыки у этого человека уже есть и в каких занятиях они пригодятся.';

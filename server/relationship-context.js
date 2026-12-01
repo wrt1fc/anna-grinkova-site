@@ -1,4 +1,5 @@
 import { ASPECT_NAMES, POINT_NAMES } from './astro-chart.js';
+import {introduceExample} from './chat-example-intro.js';
 import { SIGN_PREPOSITIONAL, SIGN_RULERS } from './anna-method.js';
 
 // Editorial interpretations are symbolic tendencies, not a verdict about a person or a promised event.
@@ -141,7 +142,7 @@ export function partnerConversationAnswer(chart, length, style, previous = '', i
   const sign = seventh?.sign ?? point?.sign;
   if (!sign) return null;
   const opening = `${chart.subject?.kind === 'selected' ? 'Этому человеку' : 'Тебе'} может быть хорошо с тем, кто ${PARTNER_BEHAVIOUR[sign]}.`;
-  if (style === 'example') return illustration || (conversation ? relationshipDialogue(sign,previous) : conversationScene(sign,previous,'Вот как это может выглядеть между двоими.'));
+  if (style === 'example') return introduceExample(illustration || (conversation ? relationshipDialogue(sign,previous) : conversationScene(sign,previous,'Так это качество можно заметить в обычной жизни.')));
   if (style === 'plain') return conversationScene(sign,previous,'В такой момент простой поступок близкого говорит о многом.');
   if (length === 'short') {
     const pointInChart = seventh ? `7-й дом в ${SIGN_PREPOSITIONAL[sign]}` : placement(point);
@@ -149,13 +150,13 @@ export function partnerConversationAnswer(chart, length, style, previous = '', i
   }
   const basis = seventh ? `В карте 7-й дом в ${SIGN_PREPOSITIONAL[sign]} — по нему смотрят, что притягивает в партнёре.`
     : `В карте ${placement(point)}. Это одна из подсказок о том, что привлекает в человеке.`;
-  if (length !== 'detailed') return [opening, illustration, basis].filter(Boolean).join(' ');
+  if (length !== 'detailed') return illustration ? opening+'\n\n'+introduceExample(illustration)+' '+basis : opening+' '+basis;
   const ruler = seventh?.rulers[0];
   const detail = ruler?.house ? `Его управитель ${ruler.name} стоит в ${ruler.house}-м доме. В обычной жизни это может означать, что двоим особенно приятно ${PAIR_ACTIVITIES[ruler.house]}.`
     : 'Без точного времени рождения можно говорить о знаках планет. Какие из этих черт особенно важны, легче заметить в реальном общении.';
   const scene = illustration || sceneFor(sign);
   const example = previous.includes(scene)
-    ? `Если продолжить тот пример, важен и ответный шаг. Можно ${CARE_EXAMPLES[sign]}. Так оба человека получают возможность проявить себя.` : scene;
+    ? `Если продолжить тот пример, важен и ответный шаг. Можно ${CARE_EXAMPLES[sign]}. Так оба человека получают возможность проявить себя.` : introduceExample(scene);
   return `${opening} ${example}\n\n${basis} ${detail}\n\nИногда после встречи запоминается одна мелочь — слова, жест или то, как удалось договориться. По таким моментам обычно легче почувствовать, с кем хочется видеться чаще.`;
 }
 
@@ -174,7 +175,7 @@ export function relationshipStyleAnswer(chart, topic, message, length, { explain
   const point = needs.find(p => p.key === preferred) ?? needs.find(p => ['moon', 'venus'].includes(p.key));
   if (!point) return 'В эти сутки меняются положения, по которым можно разобрать этот вопрос. Уточни время рождения в профиле.';
   const sign = point.sign;
-  if (example) return illustration || (conversation ? relationshipDialogue(sign,previous) : conversationScene(sign,previous,topic === 'care' ? 'Такой маленький жест и есть забота.' : 'В такой момент легко почувствовать, что рядом свой человек.'));
+  if (example) return introduceExample(illustration || (conversation ? relationshipDialogue(sign,previous) : conversationScene(sign,previous,topic === 'care' ? 'Такой маленький жест и есть забота.' : 'В такой момент легко почувствовать, что рядом свой человек.')));
   if (plain) return topic === 'care'
     ? `Это про готовность ${CARE_EXAMPLES[sign]}. У другого человека остаётся ощущение, что его услышали.`
     : `Речь о том, с кем легко быть собой. Здесь особенно ценен человек, который ${PARTNER_BEHAVIOUR[sign]}.`;
@@ -190,11 +191,11 @@ export function relationshipStyleAnswer(chart, topic, message, length, { explain
     const basis = topic === 'care'
       ? `В карте ${placement(point)} — отсюда эта деталь про ${point.key === 'moon' ? 'поддержку в повседневных мелочах' : 'то, как выражается симпатия'}.`
       : `В карте ${placement(point)}. В этой трактовке важны ${QUALITIES[sign]}.`;
-    return [opening, illustration, basis].filter(Boolean).join(' ');
+    return illustration ? opening+'\n\n'+introduceExample(illustration)+' '+basis : opening+' '+basis;
   }
   const other = needs.find(p => p.key !== point.key && ['venus', 'moon'].includes(p.key));
   const scene = (!explainChart && illustration) || sceneFor(sign);
-  const detail = previous.includes(scene) ? 'У того примера есть продолжение. Бывает, человек сразу откликается, а бывает, возвращается к разговору только вечером. Уже то, что ему оставили такую возможность, может много значить.' : scene;
+  const detail = previous.includes(scene) ? 'У того примера есть продолжение. Бывает, человек сразу откликается, а бывает, возвращается к разговору только вечером. Уже то, что ему оставили такую возможность, может много значить.' : introduceExample(scene);
   let text = `${opening}\n\n${detail} ${topic === 'care' ? 'Иногда именно этот маленький жест и запоминается надолго.' : 'Здесь важен сам отклик: человек услышал, что происходит, и нашёл время побыть рядом.'}\n\nВ карте ${placement(point)}. С этим положением связывают ${QUALITIES[sign]}.`;
   if (other && other.sign !== sign) text += ` ${placement(other)} добавляет ещё один штрих: в ответ особенно ценится, когда человек ${PARTNER_BEHAVIOUR[other.sign]}.`;
   return text + (topic === 'care'

@@ -1,6 +1,7 @@
 import {elementOf,SIGN_PREPOSITIONAL} from './anna-method.js';
 import {isMeaningClarification,wantsNoAstroTerms} from './chat-topics.js';
 import {careerOptions,focusedProject,personalChoiceKind} from './career-options.js';
+import {introduceExample} from './chat-example-intro.js';
 
 // The calculated planet identifies the reading; the two alternatives supply
 // the decision and examples. None of the examples are events from the profile.
@@ -73,7 +74,7 @@ export function ungroundedComparison(question,length='medium') {
   const kind=personalChoiceKind(topic,{requirePersonal:false});
   if (kind) {
     if (kind==='discussionStyle' && /пример\p{L}*\s+(?:диалога|разговора)/iu.test(last))
-      return DISCUSSION_SCENES.earth;
+      return introduceExample(DISCUSSION_SCENES.earth);
     const lead=EVERYDAY_CHOICES[kind];
     return length==='short' ? lead : lead+'\n\n'+CHOICES[kind].trial;
   }
@@ -127,11 +128,11 @@ export function comparativeReading(chart, question, length, kind, history=[]) {
   const explicitScene=/пример|разговор с другом|диалог/iu.test(last) && kind==='discussionStyle';
   const plain=isMeaningClarification(last)||wantsNoAstroTerms(last);
   if (explicitScene) {
-    const scene=DISCUSSION_SCENES[element];
+    const scene=introduceExample(DISCUSSION_SCENES[element]);
     return length==='detailed' && !wantsNoAstroTerms(last) ? scene+'\n\n'+basis+' '+connection : scene;
   }
   if (turns.length && /показател|положени|указывает|откуда|по\s+(?:моей\s+)?карте/iu.test(last)) return basis+' '+connection;
   if (plain) return reading.trial;
   if (length==='short') return lead+' В карте '+fact;
-  return lead+' '+basis+(length==='detailed'?' '+connection+'\n\n'+(kind==='discussionStyle'?DISCUSSION_SCENES[element]:reading.trial):'');
+  return lead+' '+basis+(length==='detailed'?' '+connection+'\n\n'+(kind==='discussionStyle'?introduceExample(DISCUSSION_SCENES[element]):reading.trial):'');
 }

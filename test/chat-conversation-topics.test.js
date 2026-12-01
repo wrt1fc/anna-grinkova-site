@@ -102,7 +102,7 @@ test('a request for a conversation example contains an actual exchange; intervie
   const history=[];
   advance(history,'Я постоянно перебиваю партнёра. Как научиться его слушать?');
   const example=advance(history,'А можешь показать на примере разговора?');
-  assert.match(example.answer,/^—[^\n]+\n—/u);
+  assert.match(example.answer,/^К примеру:\n—[^\n]+\n—/u);
   const initial=advance(history,'Мне тревожно перед собеседованием. Как мне подготовиться?');
   const details=advance(history,'Расскажи подробнее');
   assert.ok(details.answer.length>initial.answer.length);
@@ -117,7 +117,7 @@ test('a request for a conversation example contains an actual exchange; intervie
   assert.match(sample.answer,/Можно начать так.*приоритеты/u);
   const interviewHistory=[];
   advance(interviewHistory,'Мне тревожно перед собеседованием. Как мне подготовиться?');
-  assert.match(advance(interviewHistory,'На примере разговора?').answer,/^— Расскажите/u);
+  assert.match(advance(interviewHistory,'На примере разговора?').answer,/^К примеру:\n— Расскажите/u);
 });
 
 test('simplifying career growth does not replay the previous workplace scene',()=>{

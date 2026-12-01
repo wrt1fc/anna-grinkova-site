@@ -1,4 +1,5 @@
 import {POINT_NAMES} from './astro-chart.js';
+import {introduceExample} from './chat-example-intro.js';
 import {SIGN_PREPOSITIONAL} from './anna-method.js';
 import {isElaborationFollowUp, isExampleFollowUp, isMeaningClarification, requestsConversationExample, wantsNoAstroTerms} from './chat-topics.js';
 import {requestedStepCount} from './chat-intent.js';
@@ -166,13 +167,13 @@ export function careerReading(chart, message, length, kind, illustration = '') {
   const mars = chart.calculated.positions?.mars;
   const action = mars && !chart.uncertainPositions?.includes('mars') ? ACTION_STYLE[mars.sign] : null;
   if (isExampleFollowUp(lastQuestion) && !count) {
-    if (illustration) return illustration;
+    if (illustration) return introduceExample(illustration);
     if (requestsConversationExample(lastQuestion)) {
-      if (kind === 'growth') return NEUTRAL_GROWTH_EXCHANGE[point.sign];
-      return 'Коллега спрашивает: «Какую задачу хочется взять на пробу?» — «Мне было бы интересно '+trial+'. Договоримся, когда посмотрим, что получилось?»';
+      if (kind === 'growth') return introduceExample(NEUTRAL_GROWTH_EXCHANGE[point.sign]);
+      return introduceExample('Коллега спрашивает: «Какую задачу хочется взять на пробу?» — «Мне было бы интересно '+trial+'. Договоримся, когда посмотрим, что получилось?»');
     }
     if (kind === 'growth') return 'Допустим, предстоит ' + trial + '. Можно выбрать один момент, где полезно ' + GROWTH_SKILL[point.sign] + ', и попросить коллегу заметить, что поменялось.';
-    if (kind === 'careerChart') return SIMPLE_EXAMPLE[point.sign];
+    if (kind === 'careerChart') return introduceExample(SIMPLE_EXAMPLE[point.sign]);
     return `Допустим, нужно ${trial}.` + (action ? ` Для начала можно ${action}.` : ' Когда будет готов первый вариант, можно показать его тому, кому он нужен, и узнать, что стоит изменить.');
   }
   if (kind === 'growth' && isElaborationFollowUp(lastQuestion) && !count) {
@@ -182,16 +183,16 @@ export function careerReading(chart, message, length, kind, illustration = '') {
   }
   if (isMeaningClarification(lastQuestion) && !count) {
     if (kind === 'careerChart') return `По карте здесь можно присмотреться к задачам, где нужно ${theme}. В обычный рабочий день это может означать, например, ${trial}.`;
-    return kind === 'growth' ? 'Смысл в том, чтобы ' + GROWTH_SKILL[point.sign] + '. Вот по чему это заметно: ' + GROWTH_RESULT[point.sign] + '.' : SIMPLE_EXAMPLE[point.sign];
+    return kind === 'growth' ? 'Смысл в том, чтобы ' + GROWTH_SKILL[point.sign] + '. Вот по чему это заметно: ' + GROWTH_RESULT[point.sign] + '.' : introduceExample(SIMPLE_EXAMPLE[point.sign]);
   } else if (kind === 'careerChart' && !count) {
-    if (length === 'medium' && illustration) intro += ' ' + illustration;
+    if (length === 'medium' && illustration) intro += '\n\n' + introduceExample(illustration);
     intro += fact;
     if (length !== 'short' && action && point.key !== 'mars') {
       intro += plain ? ` По ходу дела можно ${action}.` : ` А Марс ${signLocation(mars.sign)} даёт подсказку уже про сам процесс. Здесь может быть удобно ${action}.`;
     } else if (length !== 'medium' || !illustration) intro += ` Например, можно ${trial}.`;
   } else if (kind === 'growth' && !count) {
     const example = length === 'medium' && illustration ? illustration : GROWTH_EXAMPLE[point.sign];
-    intro += ' ' + example + fact;
+    intro += '\n\n' + introduceExample(example) + fact;
   } else if (kind === 'workfit' && length === 'detailed' && !count) {
     intro = `Представь обычный вторник на такой работе. ${WORKDAY[point.sign]}\n\nС похожими задачами сталкиваются ${roles}.` + fact
       + ` Для начала можно ${trial}.` + (selected ? ' Потом можно обсудить, какую часть хотелось бы повторить.' : ' Что в этом примере хочется взять на себя?');
@@ -201,7 +202,7 @@ export function careerReading(chart, message, length, kind, illustration = '') {
       `Посмотри, как проводят свой день ${roles}. Обоим приходится ${theme}.`, selected ? `Для пробы можно предложить ${trial}.` : `Попробуй ${trial}.`,
       selected ? 'Потом можно обсудить, какую часть этой работы хотелось бы повторить.' : 'А после спроси себя, за какую часть дела хочется взяться ещё раз.', 'Узнай у специалиста, часто ли ему даются такие задачи.', 'Сравни это с днём человека в другой роли.',
     ];
-    if (!count && length === 'medium' && illustration) actions[0] = 'Так работают, например, ' + roles + '. ' + illustration;
+    if (!count && length === 'medium' && illustration) actions[0] = 'Так работают ' + roles + '. ' + introduceExample(illustration);
     if (count) {
       actions[0] = kind === 'growth' ? `Выбери одну задачу, где можно ${GROWTH_SKILL[point.sign]}.` : `Посмотри, чем занимаются ${roles}.`;
       if (kind === 'growth') {

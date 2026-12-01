@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chartContext } from '../server/chat-grounding.js';
 import { hasLightExample, lightExampleFor } from '../server/chat-light-examples.js';
+import { introduceExample } from '../server/chat-example-intro.js';
 import { chatTurnFormat } from '../server/chat-topics.js';
 import { wrongCalculatedClaim } from '../server/chart-answer-check.js';
 import { ANSWER_LENGTHS, createLocalChat } from '../server/local-chat.js';
@@ -45,6 +46,21 @@ function addTurn(history, question, reply) {
   history.push({ role: 'user', content: question }, { role: 'assistant', content: reply });
 }
 
+test('example lead-ins are visible once and earlier unlabelled scenes are still recognised', () => {
+  const raw='Друг предлагает обсудить задачу после обеда.';
+  assert.equal(introduceExample(raw),'К примеру:\n'+raw);
+  for (const scene of ['Например, дома забыли молоко.', 'Допустим, друг предлагает помощь.', 'Представь такую встречу.', introduceExample(raw)]) {
+    assert.equal(introduceExample(scene),scene);
+  }
+  assert.equal(introduceExample(''),'');
+  const chart={calculated:{positions:{sun:{sign:'Весы'}}}};
+  const first=lightExampleFor({kind:'strengths',chart});
+  assert.match(first,/^К примеру:\nЗа столом/u);
+  const old=first.slice('К примеру:\n'.length);
+  assert.ok(hasLightExample(old));
+  assert.notEqual(lightExampleFor({kind:'strengths',chart,previousExamples:[old]}),first);
+});
+
 test('ordinary readings illustrate the point at most once and keep their calculated basis', async () => {
   for (const [question, kind] of [
     [work, 'workfit'], ['Кто мне подходит?', 'partner'],
@@ -63,6 +79,7 @@ test('the Aquarius illustration belongs to the first strength and ends before th
   const first=await answer(question,{birthProfile});
   const [scene]=topicExamples(first.text,'strengths',first.chart);
   assert.ok(scene);
+  assert.ok(first.text.includes('\n\nНапример, дома'));
   assert.match(scene,/«[^»]+»/u);
   assert.ok(first.text.indexOf('Солнцем в Водолее') < first.text.indexOf(scene));
   assert.ok(first.text.indexOf(scene) < first.text.indexOf('Меркурий в Козероге'));
@@ -72,6 +89,7 @@ test('the Aquarius illustration belongs to the first strength and ends before th
   const next=await answer('Приведи ещё один шуточный пример',{history,birthProfile});
   const [other]=topicExamples(next.text,'strengths',next.chart);
   assert.ok(other && other!==scene);
+  assert.match(other,/^К примеру:\n/u);
   assert.ok(next.text.endsWith(other));
   assert.doesNotMatch(next.text,/Например, вот как может выглядеть|календарь|браузер/u);
   addTurn(history,'Приведи ещё один шуточный пример',next.text);
